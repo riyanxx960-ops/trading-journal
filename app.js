@@ -8,9 +8,10 @@
   const USER_KEY_PREFIX = 'tradelog.user.';
   const LEGACY_CLAIMED_KEY = 'tradelog.legacy.claimed.v1';
   const CURRENCIES = { INR: '₹', USD: '$', EUR: '€' };
+  const ACCENT = '#6c5ce7';
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const VIEWS = ['dashboard', 'calendar', 'trades', 'edge', 'settings'];
+  const VIEWS = ['dashboard', 'calendar', 'trades', 'edge', 'news', 'settings'];
   const DEFAULT_SETTINGS = Object.freeze({
     name: '',
     currency: 'INR',
@@ -26,6 +27,7 @@
 
   const state = {
     trades: [],
+    news: [],
     settings: { ...DEFAULT_SETTINGS },
     ui: {
       view: 'dashboard',
@@ -334,7 +336,8 @@
         version: 2,
         savedAt: new Date().toISOString(),
         settings: state.settings,
-        trades: state.trades
+        trades: state.trades,
+        news: state.news
       }));
     } catch (err) {
       console.warn('TradeLog: save failed', err);
@@ -345,6 +348,7 @@
   function loadUserJournal() {
     const user = currentAccount();
     state.trades = [];
+    state.news = [];
     state.settings = defaultSettings();
     if (!user) return;
     state.settings.name = user.name;
@@ -355,6 +359,9 @@
       if (data && data.settings) state.settings = sanitizeSettings(data.settings);
       if (data && Array.isArray(data.trades)) {
         state.trades = data.trades.map(sanitizeTrade).filter(Boolean);
+      }
+      if (data && Array.isArray(data.news)) {
+        state.news = data.news.map(sanitizeNews).filter(Boolean);
       }
       if (!state.settings.name) state.settings.name = user.name;
     } catch (err) {
@@ -370,6 +377,7 @@
       if (!raw) return 0;
       const data = JSON.parse(raw);
       const trades = Array.isArray(data && data.trades) ? data.trades.map(sanitizeTrade).filter(Boolean) : [];
+      const news = Array.isArray(data && data.news) ? data.news.map(sanitizeNews).filter(Boolean) : [];
       const settings = sanitizeSettings(data && data.settings);
       if (!trades.length) return 0;
       if (!settings.name) settings.name = user.name;
@@ -377,7 +385,8 @@
         version: 2,
         savedAt: new Date().toISOString(),
         settings,
-        trades
+        trades,
+        news
       }));
       localStorage.setItem(LEGACY_CLAIMED_KEY, user.id);
       return trades.length;
@@ -564,6 +573,7 @@
     if (user) $('#loginUser').value = user.username;
     setActiveUser(null);
     state.trades = [];
+    state.news = [];
     state.settings = defaultSettings();
     editingId = null;
     showAuth('login');
@@ -575,7 +585,7 @@
     if (!user) return;
     askConfirm({
       title: 'Delete this local account?',
-      text: `This removes @${user.username}, the password hash and all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} from this browser. Export a JSON backup first if you need the data.`,
+      text: `This removes @${user.username}, the password hash, all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'} from this browser. Export a JSON backup first if you need the data.`,
       confirmLabel: 'Delete account',
       danger: true,
       onConfirm: () => {
@@ -584,6 +594,7 @@
         saveAccounts();
         setActiveUser(null);
         state.trades = [];
+        state.news = [];
         state.settings = defaultSettings();
         $('#loginUser').value = '';
         showAuth(accounts.users.length ? 'login' : 'signup');
@@ -667,10 +678,49 @@
       followedPlan: typeof t.followedPlan === 'boolean' ? t.followedPlan : null,
       noRevenge: typeof t.noRevenge === 'boolean' ? t.noRevenge : null,
       setup: String(t.setup || '').slice(0, 40),
+      news: String(t.news || '').slice(0, 400),
       notes: String(t.notes || '').slice(0, 600),
       createdAt: typeof t.createdAt === 'string' ? t.createdAt : now,
       updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : now
     };
+  }
+
+  function sanitizeNews(item) {
+    if (!item || typeof item !== 'object') return null;
+    const date = String(item.date || '');
+    if (!isValidKey(date)) return null;
+    const title = String(item.title || '').trim().slice(0, 120);
+    if (!title) return null;
+    const impact = ['positive', 'negative', 'neutral', 'watch'].includes(item.impact) ? item.impact : 'neutral';
+    const link = String(item.link || '').trim().slice(0, 300);
+    return {
+      id: typeof item.id === 'string' && /^[\w-]{3,40}$/.test(item.id) ? item.id : 'n_' + uid().slice(2),
+      date,
+      title,
+      impact,
+      source: String(item.source || '').trim().slice(0, 80),
+      link: /^https?:\/\//i.test(link) ? link : '',
+      details: String(item.details || '').trim().slice(0, 1000),
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString()
+    };
+  }
+
+  function sortedNews(dir = 'desc') {
+    const mult = dir === 'asc' ? 1 : -1;
+    return state.news.slice().sort((a, b) => {
+      if (a.date !== b.date) return (a.date < b.date ? -1 : 1) * mult;
+      if (a.createdAt !== b.createdAt) return (a.createdAt < b.createdAt ? -1 : 1) * mult;
+      return 0;
+    });
+  }
+
+  function impactMeta(impact) {
+    switch (impact) {
+      case 'positive': return { label: 'Positive', tone: 'pos' };
+      case 'negative': return { label: 'Negative', tone: 'neg' };
+      case 'watch': return { label: 'Watch', tone: 'watch' };
+      default: return { label: 'Neutral', tone: 'neutral' };
+    }
   }
 
   /* ============================== trade math ============================== */
@@ -952,6 +1002,33 @@
     };
   }
 
+  function computeSkills(edge) {
+    if (!edge || !edge.count) {
+      return [
+        { key: 'consistency', label: 'Consistency', value: 0 },
+        { key: 'discipline', label: 'Discipline', value: 0 },
+        { key: 'precision', label: 'Precision', value: 0 },
+        { key: 'profitability', label: 'Profitability', value: 0 },
+        { key: 'risk', label: 'Risk mgmt', value: 0 }
+      ];
+    }
+    const tradeDays = edge.days.length;
+    const greenDays = edge.days.filter(d => d.pnl > 0.004).length;
+    const consistency = tradeDays ? (greenDays / tradeDays) * 100 : 0;
+    const riskMgmt = edge.riskInLimitRate !== null ? edge.riskInLimitRate : edge.stopCoverage;
+    const discipline = edge.discipline === null ? 0 : edge.discipline;
+    const pf = edge.stats.profitFactor;
+    const profitability = pf === Infinity ? 100 : clamp((pf / 2.5) * 100, 0, 100);
+    const precision = clamp(edge.stats.winRate, 0, 100);
+    return [
+      { key: 'consistency', label: 'Consistency', value: clamp(consistency, 0, 100) },
+      { key: 'discipline', label: 'Discipline', value: clamp(discipline, 0, 100) },
+      { key: 'precision', label: 'Precision', value: precision },
+      { key: 'profitability', label: 'Profitability', value: profitability },
+      { key: 'risk', label: 'Risk mgmt', value: clamp(riskMgmt, 0, 100) }
+    ];
+  }
+
   function buildInsights(edge) {
     if (!edge.count) {
       return [{
@@ -1124,6 +1201,8 @@
         return { title: 'Trades', sub: 'Every entry, filterable and editable.' };
       case 'edge':
         return { title: 'Edge report', sub: 'Your numbers, your leaks, and the next fix.' };
+      case 'news':
+        return { title: 'News & notes', sub: 'Market events, watchlist ideas and details behind your trades.' };
       case 'settings':
         return { title: 'Settings', sub: 'Account, risk rules, backups and your local data.' };
       default:
@@ -1155,9 +1234,15 @@
     renderCalendar();
     renderTrades();
     renderEdge();
+    renderNews();
     renderSettings();
     renderAccount();
-    if (state.ui.view === 'dashboard') requestAnimationFrame(drawEquityChart);
+    if (state.ui.view === 'dashboard') {
+      requestAnimationFrame(() => {
+        drawEquityChart();
+        drawSkillsRadar();
+      });
+    }
   }
 
   function renderTopbar() {
@@ -1199,23 +1284,146 @@
     const winRate = hasTrades ? `${stats.winRate.toFixed(stats.winRate % 1 === 0 ? 0 : 1)}%` : '—';
     const pf = !hasTrades ? '—' : stats.profitFactor === Infinity ? '∞' : stats.profitFactor.toFixed(2);
     const pfCls = !hasTrades ? 'flat' : stats.profitFactor >= 1 ? 'pos' : 'neg';
+    const context = riskContext();
+    const edge = hasTrades ? computeEdge() : null;
+
+    const netEl = $('#heroNet');
+    netEl.textContent = hasTrades ? money(stats.net, { sign: true }) : money(0);
+    netEl.className = 'hero-number ' + (hasTrades ? pnlClass(stats.net) : 'flat');
+
+    const badge = $('#heroBadge');
+    const returnPct = state.settings.capital > 0 ? (stats.net / state.settings.capital) * 100 : null;
+    if (!hasTrades) {
+      badge.textContent = 'No trades';
+      badge.className = 'pill neutral';
+    } else if (stats.net > 0.004) {
+      badge.textContent = returnPct === null ? 'In profit' : `+${returnPct.toFixed(1)}% return`;
+      badge.className = 'pill pos';
+    } else if (stats.net < -0.004) {
+      badge.textContent = returnPct === null ? 'In drawdown' : `${returnPct.toFixed(1)}% return`;
+      badge.className = 'pill neg';
+    } else {
+      badge.textContent = 'Flat';
+      badge.className = 'pill neutral';
+    }
+
+    $('#heroSub').textContent = hasTrades
+      ? `${stats.count} closed trade${stats.count === 1 ? '' : 's'} · ${monthCount} this month · ${stats.wins}W / ${stats.losses}L`
+      : 'Log your first trade to build your edge.';
+
+    const heroStats = [
+      { label: 'Equity', value: money(context.endEquity), cls: '' },
+      { label: 'Max DD', value: hasTrades ? money(-context.maxDrawdown, { sign: true }) : '—', cls: context.maxDrawdown > 0.004 ? 'neg' : '' },
+      { label: 'Avg / trade', value: hasTrades ? money(stats.net / stats.count, { sign: true }) : '—', cls: hasTrades ? pnlClass(stats.net) : '' }
+    ];
+    $('#heroStats').innerHTML = heroStats.map(s => `<div class="hero-stat"><span>${s.label}</span><strong class="${s.cls}">${s.value}</strong></div>`).join('');
 
     $('#kpiGrid').innerHTML = [
-      kpiCard('Net P&L', hasTrades ? money(stats.net, { sign: true }) : money(0), `${stats.count} closed trade${stats.count === 1 ? '' : 's'}`, hasTrades ? pnlClass(stats.net) : ''),
       kpiCard('Win rate', winRate, hasTrades ? `${stats.wins} wins · ${stats.losses} losses` : 'No trades yet', hasTrades ? (stats.winRate >= 50 ? 'pos' : 'neg') : 'flat'),
       kpiCard('Profit factor', pf, 'Gross profit ÷ gross loss', pfCls),
-      kpiCard('Total trades', String(stats.count), `${monthCount} this month`, ''),
+      kpiCard('Expectancy / trade', hasTrades ? money(stats.net / stats.count, { sign: true }) : '—', 'Net P&L ÷ number of trades', hasTrades ? pnlClass(stats.net) : 'flat'),
       kpiCard('Avg win', stats.wins ? money(stats.avgWin) : '—', 'Per winning trade', stats.wins ? 'pos' : 'flat'),
-      kpiCard('Avg loss', stats.losses ? money(stats.avgLoss, { sign: true }) : '—', 'Per losing trade', stats.losses ? 'neg' : 'flat')
+      kpiCard('Avg loss', stats.losses ? money(stats.avgLoss, { sign: true }) : '—', 'Per losing trade', stats.losses ? 'neg' : 'flat'),
+      kpiCard('Max drawdown', hasTrades ? money(-context.maxDrawdown, { sign: true }) : '—', 'Peak-to-trough dip', hasTrades && context.maxDrawdown > 0.004 ? 'neg' : 'flat')
     ].join('');
 
-    renderDashEdge(hasTrades);
+    renderDashEdge(hasTrades, edge);
+    renderSkills(edge, hasTrades);
+    renderTopSetups();
     renderChartChips();
     renderWeekdayChart();
+    renderDashboardNews();
     renderRecentTrades();
+    renderJournalDetails();
   }
 
-  function renderDashEdge(hasTrades) {
+  function renderSkills(edge, hasTrades) {
+    const scores = computeSkills(hasTrades ? edge : null);
+    const avg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+    $('#skillsScore').textContent = hasTrades ? String(Math.round(avg)) : '—';
+    $('#skillsScore').className = 'skills-big ' + (!hasTrades ? 'flat' : avg >= 65 ? 'pos' : avg >= 45 ? '' : 'neg');
+    $('#skillsNote').textContent = !hasTrades
+      ? 'Add trades to build your skill profile.'
+      : avg >= 75
+        ? 'Process is holding up. Protect it and keep the sample growing.'
+        : avg >= 55
+          ? 'The base is there. The weakest spoke is the cheapest fix.'
+          : 'Fix the weakest skill first — sizing and rule-breaking cost the most.';
+  }
+
+  function renderTopSetups() {
+    const wrap = $('#topSetups');
+    if (!wrap) return;
+    if (!state.trades.length) {
+      wrap.innerHTML = '<div class="empty compact"><p class="muted small">Setups will appear here once you log trades.</p></div>';
+      return;
+    }
+    const map = new Map();
+    for (const t of state.trades) {
+      const key = (t.setup || '').trim() || 'Untagged';
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    const total = state.trades.length;
+    const all = Array.from(map, ([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    const top = all.slice(0, 5);
+    const rest = all.slice(5).reduce((sum, item) => sum + item.count, 0);
+    if (rest > 0) top.push({ name: 'Others', count: rest });
+    wrap.innerHTML = top.map((item, index) => {
+      const pct = total ? (item.count / total) * 100 : 0;
+      return `<div class="share-row">
+        <span class="share-icon c${(index % 5) + 1}">${esc(item.name.slice(0, 1).toUpperCase())}</span>
+        <div class="share-main">
+          <div class="share-head"><span>${esc(item.name)}</span><strong>${pct.toFixed(pct >= 10 ? 0 : 1)}%</strong></div>
+          <div class="share-track"><span class="share-fill" style="width:${Math.max(2, pct)}%"></span></div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderDashboardNews() {
+    const wrap = $('#dashNews');
+    if (!wrap) return;
+    if (!state.news.length) {
+      wrap.innerHTML = `<div class="empty compact">
+        <p class="muted small">No news or notes yet. Add market context, watchlist ideas or a reminder.</p>
+        <div class="empty-actions"><button class="btn ghost small" type="button" data-action="new-news">Add a note</button></div>
+      </div>`;
+      return;
+    }
+    wrap.innerHTML = sortedNews('desc').slice(0, 3).map(item => {
+      const meta = impactMeta(item.impact);
+      return `<button class="news-mini-row" type="button" data-goto="news">
+        <span class="impact-dot ${meta.tone}"></span>
+        <span class="news-mini-main"><strong>${esc(item.title)}</strong><span>${fmtDateShort(item.date)}${item.source ? ' · ' + esc(item.source) : ''}</span></span>
+        <span class="news-tag ${meta.tone}">${meta.label}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderJournalDetails() {
+    const wrap = $('#dashTradeNotes');
+    if (!wrap) return;
+    const items = sortedTrades('desc').filter(t => t.news || t.notes).slice(0, 4);
+    if (!items.length) {
+      wrap.innerHTML = '<div class="empty compact"><p class="muted small">Open a trade and add news, context or a lesson. It will show up here.</p></div>';
+      return;
+    }
+    wrap.innerHTML = items.map(t => {
+      const p = tradePnl(t);
+      return `<button class="review-item" type="button" data-edit="${t.id}">
+        <span class="review-top">
+          <span class="ticker">${esc(t.symbol)}</span>
+          <span class="review-meta">${fmtDateShort(t.date)}${t.setup ? ' · ' + esc(t.setup) : ''}</span>
+          <strong class="${pnlClass(p)}">${money(p, { sign: true })}</strong>
+        </span>
+        ${t.news ? `<span class="review-label">News / context</span><span class="review-text">${esc(t.news)}</span>` : ''}
+        ${t.notes ? `<span class="review-label">Notes / lesson</span><span class="review-text">${esc(t.notes)}</span>` : ''}
+      </button>`;
+    }).join('');
+  }
+
+  function renderDashEdge(hasTrades, edge) {
     const wrap = $('#dashEdge');
     if (!wrap) return;
     if (!hasTrades) {
@@ -1223,7 +1431,7 @@
       wrap.innerHTML = '';
       return;
     }
-    const edge = computeEdge();
+    edge = edge || computeEdge();
     const leak = buildInsights(edge)[0];
     wrap.hidden = false;
     wrap.innerHTML = `
@@ -1382,10 +1590,10 @@
       ctx.beginPath();
       ctx.moveTo(pad.left, y);
       ctx.lineTo(pad.left + plotW, y);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+      ctx.strokeStyle = 'rgba(52, 56, 86, 0.09)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(138, 154, 174, 0.8)';
+      ctx.fillStyle = 'rgba(116, 120, 142, 0.92)';
       ctx.textAlign = 'left';
       ctx.fillText(compactMoney(value), pad.left + plotW + 10, y);
     }
@@ -1395,17 +1603,16 @@
       ctx.beginPath();
       ctx.moveTo(pad.left, y0);
       ctx.lineTo(pad.left + plotW, y0);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+      ctx.strokeStyle = 'rgba(52, 56, 86, 0.22)';
       ctx.setLineDash([4, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    const lastValue = points[points.length - 1].value;
-    const color = lastValue < 0 ? '#fb7185' : '#34d399';
+    const color = ACCENT;
 
     const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
-    grad.addColorStop(0, rgba(color, 0.26));
+    grad.addColorStop(0, rgba(color, 0.16));
     grad.addColorStop(1, rgba(color, 0));
     ctx.beginPath();
     ctx.moveTo(xs[0], ys[0]);
@@ -1424,8 +1631,8 @@
     ctx.lineWidth = 2.25;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowColor = rgba(color, 0.4);
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = rgba(color, 0.22);
+    ctx.shadowBlur = 10;
     ctx.stroke();
     ctx.restore();
 
@@ -1435,7 +1642,7 @@
       ctx.beginPath();
       ctx.moveTo(hx, pad.top);
       ctx.lineTo(hx, pad.top + plotH);
-      ctx.strokeStyle = 'rgba(226, 238, 250, 0.18)';
+      ctx.strokeStyle = 'rgba(52, 56, 86, 0.16)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.beginPath();
@@ -1444,7 +1651,7 @@
       ctx.fill();
       ctx.beginPath();
       ctx.arc(hx, hy, 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = '#0b1219';
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
     } else {
       const lx = xs[xs.length - 1];
@@ -1455,11 +1662,11 @@
       ctx.fill();
       ctx.beginPath();
       ctx.arc(lx, ly, 1.7, 0, Math.PI * 2);
-      ctx.fillStyle = '#0b1219';
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
     }
 
-    ctx.fillStyle = 'rgba(138, 154, 174, 0.85)';
+    ctx.fillStyle = 'rgba(116, 120, 142, 0.92)';
     ctx.font = '10px ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
     const labelIndexes = [0, Math.floor((points.length - 1) / 2), points.length - 1];
     const seen = new Set();
@@ -1472,6 +1679,95 @@
       if (idx === 0) { ctx.textAlign = 'left'; ctx.fillText(label, xs[idx], h - 10); }
       else if (idx === points.length - 1) { ctx.textAlign = 'right'; ctx.fillText(label, xs[idx], h - 10); }
       else { ctx.textAlign = 'center'; ctx.fillText(label, xs[idx], h - 10); }
+    }
+  }
+
+  function drawSkillsRadar() {
+    const canvas = $('#skillsRadar');
+    if (!canvas) return;
+    const wrap = canvas.parentElement;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (w < 80 || h < 80) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const edge = state.trades.length ? computeEdge() : null;
+    const scores = computeSkills(edge);
+    const cx = w / 2;
+    const cy = h / 2 + 4;
+    const radius = Math.max(34, Math.min(w, h) / 2 - 46);
+    const count = scores.length;
+    const angle = i => -Math.PI / 2 + (i * Math.PI * 2) / count;
+    const point = (i, ratio) => ({
+      x: cx + Math.cos(angle(i)) * radius * ratio,
+      y: cy + Math.sin(angle(i)) * radius * ratio
+    });
+
+    for (let level = 1; level <= 4; level++) {
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const p = point(i, level / 4);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(52, 56, 86, 0.13)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < count; i++) {
+      const p = point(i, 1);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = 'rgba(52, 56, 86, 0.1)';
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const p = point(i, clamp(scores[i].value, 0, 100) / 100);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(ACCENT, 0.16);
+    ctx.fill();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    for (let i = 0; i < count; i++) {
+      const p = point(i, clamp(scores[i].value, 0, 100) / 100);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = ACCENT;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.3, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    ctx.font = '10.5px ui-sans-serif, -apple-system, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < count; i++) {
+      const lx = cx + Math.cos(angle(i)) * (radius + 20);
+      const ly = cy + Math.sin(angle(i)) * (radius + 20);
+      const cos = Math.cos(angle(i));
+      ctx.textAlign = Math.abs(cos) < 0.25 ? 'center' : cos > 0 ? 'left' : 'right';
+      ctx.fillStyle = 'rgba(82, 86, 110, 0.95)';
+      ctx.fillText(scores[i].label, lx, ly);
     }
   }
 
@@ -1582,8 +1878,8 @@
       let tint = 'transparent';
       if (inMonth && agg && Math.abs(pnl) > 0.004) {
         const intensity = maxAbs ? Math.abs(pnl) / maxAbs : 0;
-        const alpha = 0.07 + intensity * 0.26;
-        tint = pnl > 0 ? `rgba(52, 211, 153, ${alpha.toFixed(3)})` : `rgba(251, 113, 133, ${alpha.toFixed(3)})`;
+        const alpha = 0.05 + intensity * 0.2;
+        tint = pnl > 0 ? `rgba(14, 157, 116, ${alpha.toFixed(3)})` : `rgba(229, 72, 77, ${alpha.toFixed(3)})`;
       }
 
       const label = `${fmtDateLong(key)}${agg ? `, ${money(pnl, { sign: true })} from ${count} trade${count === 1 ? '' : 's'}` : ', no trades'}`;
@@ -1618,6 +1914,7 @@
         <span class="day-trade-main">
           <span class="ticker">${esc(t.symbol)}</span>
           <span class="day-trade-meta">${t.side === 'long' ? 'Long' : 'Short'} · Qty ${qtyFmt(t.qty)}${t.setup ? ' · ' + esc(t.setup) : ''}</span>
+          ${t.news ? `<span class="day-trade-news">${esc(t.news)}</span>` : ''}
         </span>
         <span class="day-trade-pnl ${pnlClass(p)}">${money(p, { sign: true })}</span>
       </button>`;
@@ -1684,7 +1981,7 @@
     const f = state.ui.filters;
     let list = sortedTrades('desc');
     const q = f.search.trim().toLowerCase();
-    if (q) list = list.filter(t => `${t.symbol} ${t.setup} ${t.notes}`.toLowerCase().includes(q));
+    if (q) list = list.filter(t => `${t.symbol} ${t.setup} ${t.news} ${t.notes}`.toLowerCase().includes(q));
     if (f.month !== 'all') list = list.filter(t => t.date.startsWith(f.month + '-'));
     if (f.side !== 'all') list = list.filter(t => t.side === f.side);
     if (f.result === 'win') list = list.filter(t => tradePnl(t) > 0.004);
@@ -1871,6 +2168,106 @@
       </div>`;
   }
 
+  /* ============================== news & notes ============================== */
+  function renderNews() {
+    const list = $('#newsList');
+    if (!list) return;
+    const dateInput = $('#nDate');
+    if (dateInput && !dateInput.value) dateInput.value = todayKey();
+    const total = state.news.length;
+    $('#newsCount').textContent = `${total} note${total === 1 ? '' : 's'} · ${new Set(state.news.map(n => n.date)).size} day${new Set(state.news.map(n => n.date)).size === 1 ? '' : 's'}`;
+
+    if (!total) {
+      list.innerHTML = `<div class="empty">
+        <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-news"/></svg></div>
+        <h3>No news or notes yet</h3>
+        <p>Add the headline that moved your stock, a setup you are watching, or a rule reminder for tomorrow.</p>
+      </div>`;
+      return;
+    }
+
+    list.innerHTML = sortedNews('desc').map(item => {
+      const meta = impactMeta(item.impact);
+      return `<article class="news-item">
+        <div class="news-item-top">
+          <span class="news-tag ${meta.tone}">${meta.label}</span>
+          <span class="news-date">${fmtDateLong(item.date)}</span>
+          <button class="icon-btn danger" type="button" data-delete-news="${item.id}" aria-label="Delete note: ${esc(item.title)}"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </div>
+        <h3>${esc(item.title)}</h3>
+        ${(item.source || item.link) ? `<p class="news-source">${item.source ? esc(item.source) : 'Source'}${item.link ? ` · <a href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''}</p>` : ''}
+        ${item.details ? `<p class="news-details">${esc(item.details)}</p>` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  function newsError(message = '') {
+    const el = $('#newsError');
+    if (!el) return;
+    el.textContent = message;
+    el.hidden = !message;
+  }
+
+  function handleNewsSubmit(e) {
+    e.preventDefault();
+    newsError();
+    const date = $('#nDate').value;
+    const title = $('#nTitle').value.trim().slice(0, 120);
+    const impact = $('#nImpact').value;
+    const source = $('#nSource').value.trim().slice(0, 80);
+    const link = $('#nLink').value.trim().slice(0, 300);
+    const details = $('#nDetails').value.trim().slice(0, 1000);
+
+    if (!isValidKey(date)) {
+      newsError('Pick a valid date for this note.');
+      $('#nDate').focus();
+      return;
+    }
+    if (!title) {
+      newsError('Add a headline so you can find this note later.');
+      $('#nTitle').focus();
+      return;
+    }
+    if (link && !/^https?:\/\//i.test(link)) {
+      newsError('Link must start with http:// or https://');
+      $('#nLink').focus();
+      return;
+    }
+
+    state.news.push({
+      id: 'n_' + uid().slice(2),
+      date,
+      title,
+      impact: ['positive', 'negative', 'neutral', 'watch'].includes(impact) ? impact : 'neutral',
+      source,
+      link: /^https?:\/\//i.test(link) ? link : '',
+      details,
+      createdAt: new Date().toISOString()
+    });
+    saveState();
+    $('#newsForm').reset();
+    $('#nDate').value = todayKey();
+    render();
+    toast('Note saved');
+  }
+
+  function confirmDeleteNews(id) {
+    const item = state.news.find(n => n.id === id);
+    if (!item) return;
+    askConfirm({
+      title: 'Delete this note?',
+      text: `${item.title} · ${fmtDateLong(item.date)}. This cannot be undone.`,
+      confirmLabel: 'Delete note',
+      danger: true,
+      onConfirm: () => {
+        state.news = state.news.filter(n => n.id !== id);
+        saveState();
+        render();
+        toast('Note deleted');
+      }
+    });
+  }
+
   /* ============================== settings ============================== */
   function renderSettings() {
     $('#setName').value = state.settings.name;
@@ -1895,7 +2292,7 @@
       } catch (_) { /* ignore */ }
     }
     const size = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
-    $('#storageInfo').textContent = `${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} stored under this local account · ${size}`;
+    $('#storageInfo').textContent = `${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'} stored under this local account · ${size}`;
   }
 
   function renderAccount() {
@@ -1940,6 +2337,7 @@
     $('#fFollowedPlan').checked = !!(trade && trade.followedPlan === true);
     $('#fNoRevenge').checked = !!(trade && trade.noRevenge === true);
     $('#fSetup').value = trade ? trade.setup : '';
+    $('#fNews').value = trade ? trade.news : '';
     $('#fNotes').value = trade ? trade.notes : '';
     $('#btnDeleteTrade').hidden = !trade;
 
@@ -2153,6 +2551,7 @@
 
     const now = new Date().toISOString();
     const setup = $('#fSetup').value.trim().slice(0, 40);
+    const news = $('#fNews').value.trim().slice(0, 400);
     const notes = $('#fNotes').value.trim().slice(0, 600);
     const followedPlan = $('#fFollowedPlan').checked;
     const noRevenge = $('#fNoRevenge').checked;
@@ -2162,7 +2561,7 @@
       if (trade) {
         Object.assign(trade, {
           date, symbol, side: formSide, qty, entry, exit, stop, target,
-          fees: round2(fees), followedPlan, noRevenge, setup, notes, updatedAt: now
+          fees: round2(fees), followedPlan, noRevenge, setup, news, notes, updatedAt: now
         });
       }
       closeTradeModal();
@@ -2174,7 +2573,7 @@
     } else {
       state.trades.push({
         id: uid(), date, symbol, side: formSide, qty, entry, exit, stop, target,
-        fees: round2(fees), followedPlan, noRevenge, setup, notes, createdAt: now, updatedAt: now
+        fees: round2(fees), followedPlan, noRevenge, setup, news, notes, createdAt: now, updatedAt: now
       });
       closeTradeModal();
       saveState();
@@ -2264,6 +2663,10 @@
       case 'delete-account':
         deleteAccount();
         break;
+      case 'new-news':
+        switchView('news');
+        setTimeout(() => { const field = $('#nTitle'); if (field) field.focus(); }, 80);
+        break;
       case 'clear-filters':
         clearFilters();
         break;
@@ -2300,7 +2703,8 @@
       version: 2,
       exportedAt: new Date().toISOString(),
       settings: { ...state.settings },
-      trades: state.trades
+      trades: state.trades,
+      news: state.news
     };
     downloadFile(`tradelog-backup-${todayKey()}.json`, JSON.stringify(payload, null, 2), 'application/json');
     toast('JSON backup downloaded');
@@ -2316,7 +2720,7 @@
       toast('No trades to export yet.', 'error');
       return;
     }
-    const rows = [['Date', 'Symbol', 'Side', 'Quantity', 'Entry', 'Exit', 'Stop', 'Target', 'Fees', 'Net P&L', 'Risk Amount', 'Risk %', 'R Multiple', 'Followed Plan', 'No Revenge', 'Setup', 'Notes']];
+    const rows = [['Date', 'Symbol', 'Side', 'Quantity', 'Entry', 'Exit', 'Stop', 'Target', 'Fees', 'Net P&L', 'Risk Amount', 'Risk %', 'R Multiple', 'Followed Plan', 'No Revenge', 'Setup', 'News', 'Notes']];
     const context = riskContext();
     sortedTrades('asc').forEach(t => {
       const row = context.map.get(t.id);
@@ -2328,7 +2732,7 @@
         row && row.r !== null ? row.r.toFixed(3) : '',
         t.followedPlan === null ? '' : t.followedPlan ? 'Yes' : 'No',
         t.noRevenge === null ? '' : t.noRevenge ? 'Yes' : 'No',
-        t.setup, t.notes
+        t.setup, t.news, t.notes
       ]);
     });
     const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
@@ -2348,13 +2752,15 @@
       const importedSettings = data && data.settings && typeof data.settings === 'object'
         ? sanitizeSettings(data.settings)
         : { ...state.settings };
+      const importedNews = Array.isArray(data) ? state.news.slice() : (Array.isArray(data.news) ? data.news.map(sanitizeNews).filter(Boolean) : []);
 
       askConfirm({
         title: 'Import backup?',
-        text: `This replaces your current journal (${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}) with ${imported.length} imported trade${imported.length === 1 ? '' : 's'}. It also restores the risk rules saved in the backup. Export a backup first if you need the current data.`,
+        text: `This replaces your current journal (${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'}) with ${imported.length} imported trade${imported.length === 1 ? '' : 's'} and ${importedNews.length} note${importedNews.length === 1 ? '' : 's'}. It also restores the risk rules saved in the backup. Export a backup first if you need the current data.`,
         confirmLabel: 'Import & replace',
         onConfirm: () => {
           state.trades = imported;
+          state.news = importedNews;
           const user = currentAccount();
           state.settings = importedSettings;
           if (!state.settings.name && user) state.settings.name = user.name;
@@ -2414,6 +2820,13 @@
       'Should have waited for confirmation.',
       ''
     ];
+    const newsBySetup = {
+      'News play': 'Traded the headline reaction. Spread widened and the first move was a trap.',
+      Breakout: 'Sector was in play after a strong opening; watched the first 15-minute range.',
+      Pullback: 'Waited for the pullback into VWAP instead of chasing the first spike.',
+      Reversal: 'Index was extended; planned a reversal only if the last swing failed.',
+      'Opening range': 'Opening range was clean, but volume was thin in the first hour.'
+    };
 
     let seed = 987654321;
     const rnd = () => {
@@ -2476,6 +2889,7 @@
           followedPlan,
           noRevenge,
           setup: setup.name,
+          news: newsBySetup[setup.name] || '',
           notes: notes[Math.floor(rnd() * notes.length)],
           createdAt: created,
           updatedAt: created
@@ -2485,11 +2899,54 @@
     return trades;
   }
 
+  function makeDemoNews() {
+    const now = new Date();
+    const ago = days => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+      return dateKey(d);
+    };
+    const stamp = new Date().toISOString();
+    return [
+      {
+        id: 'n_' + uid().slice(2),
+        date: ago(0),
+        title: 'RBI holds repo rate; banks stay in focus',
+        impact: 'watch',
+        source: 'Demo note',
+        link: '',
+        details: 'Rate-sensitive names may stay active. Do not chase the first spike; wait for the opening range to settle.',
+        createdAt: stamp
+      },
+      {
+        id: 'n_' + uid().slice(2),
+        date: ago(2),
+        title: 'Crude cools, paints and airlines get relief',
+        impact: 'positive',
+        source: 'Demo note',
+        link: '',
+        details: 'Lower input costs help margins. Watch whether the move holds after the first hour.',
+        createdAt: stamp
+      },
+      {
+        id: 'n_' + uid().slice(2),
+        date: ago(4),
+        title: 'IT drags as US yields rise',
+        impact: 'negative',
+        source: 'Demo note',
+        link: '',
+        details: 'Avoid forcing longs in a weak sector. Let the setup come to the stop, not the other way around.',
+        createdAt: stamp
+      }
+    ];
+  }
+
   function loadDemo() {
     const demo = makeDemoTrades();
     if (!demo.length) return;
+    const demoNews = state.news.length ? [] : makeDemoNews();
     const add = () => {
       state.trades.push(...demo);
+      if (demoNews.length) state.news.push(...demoNews);
       saveState();
       const last = demo[demo.length - 1];
       if (last) {
@@ -2497,7 +2954,7 @@
         state.ui.calMonth = startOfMonth(parseKey(last.date));
       }
       render();
-      toast(`${demo.length} demo trades added`);
+      toast(`${demo.length} demo trades${demoNews.length ? ` and ${demoNews.length} notes` : ''} added`);
     };
     if (state.trades.length) {
       askConfirm({
@@ -2516,11 +2973,12 @@
     if (!user) return;
     askConfirm({
       title: 'Reset your journal?',
-      text: `This permanently deletes all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and resets the risk rules for @${user.username}. Your account and password stay. Export a backup first if you need one.`,
-      confirmLabel: 'Delete all trades',
+      text: `This permanently deletes all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'} and resets the risk rules for @${user.username}. Your account and password stay. Export a backup first if you need one.`,
+      confirmLabel: 'Delete all data',
       danger: true,
       onConfirm: () => {
         state.trades = [];
+        state.news = [];
         state.settings = defaultSettings();
         state.settings.name = user.name;
         try { localStorage.removeItem(accountStorageKey(user.id)); } catch (_) { /* ignore */ }
@@ -2569,6 +3027,11 @@
       confirmDeleteTrade(deleteEl.dataset.delete);
       return;
     }
+    const deleteNewsEl = target.closest('[data-delete-news]');
+    if (deleteNewsEl) {
+      confirmDeleteNews(deleteNewsEl.dataset.deleteNews);
+      return;
+    }
     const dateEl = target.closest('[data-date]');
     if (dateEl) {
       selectDate(dateEl.dataset.date);
@@ -2594,6 +3057,7 @@
     $('#loginForm').addEventListener('submit', submitLogin);
     $('#signupForm').addEventListener('submit', submitSignup);
     $('#passwordForm').addEventListener('submit', changePassword);
+    $('#newsForm').addEventListener('submit', handleNewsSubmit);
 
     $('#btnNewTrade').addEventListener('click', () => openTradeModal(null));
     $('#btnExport').addEventListener('click', exportJson);
@@ -2709,12 +3173,18 @@
 
     if (window.ResizeObserver) {
       const observer = new ResizeObserver(() => {
-        if (state.ui.view === 'dashboard') drawEquityChart();
+        if (state.ui.view !== 'dashboard') return;
+        drawEquityChart();
+        drawSkillsRadar();
       });
       observer.observe($('#equityWrap'));
+      const radarWrap = $('#skillsRadar') ? $('#skillsRadar').parentElement : null;
+      if (radarWrap) observer.observe(radarWrap);
     } else {
       window.addEventListener('resize', () => {
-        if (state.ui.view === 'dashboard') drawEquityChart();
+        if (state.ui.view !== 'dashboard') return;
+        drawEquityChart();
+        drawSkillsRadar();
       });
     }
   }

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0a0e13">
-  <meta name="description" content="TradeLog — a simple, private trading journal with a profit & loss calendar, stats and equity curve.">
+  <meta name="theme-color" content="#f6f7fc">
+  <meta name="description" content="TradeLog — a simple, private trading journal with a profit & loss calendar, risk rules, news notes and an edge report.">
   <title>TradeLog — Trading Journal</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2310b981'/%3E%3Cpath d='M14 42l12-12 8 8 16-18' fill='none' stroke='%23052e22' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236c5ce7'/%3E%3Cpath d='M14 42l12-12 8 8 16-18' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,7 +15,7 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="14" y="3" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="14" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="14" y="14" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
-    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="2.2" fill="var(--panel, #111923)" stroke="currentColor" stroke-width="1.8"/><circle cx="15" cy="12" r="2.2" fill="var(--panel, #111923)" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2.2" fill="var(--panel, #111923)" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="2.2" fill="var(--panel, #ffffff)" stroke="currentColor" stroke-width="1.8"/><circle cx="15" cy="12" r="2.2" fill="var(--panel, #ffffff)" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2.2" fill="var(--panel, #ffffff)" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -32,6 +32,7 @@
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9v4M12 16h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 5h13a2 2 0 012 2v11a2 2 0 01-2 2H5a2 2 0 01-2-2V6a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M19 9h1a1 1 0 011 1v7a2 2 0 01-2 2M7 9h7M7 12h7M7 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   </svg>
 
   <!-- AUTH -->
@@ -101,6 +102,7 @@
         <button class="nav-item" data-view="calendar" type="button"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</button>
         <button class="nav-item" data-view="trades" type="button"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Trades</button>
         <button class="nav-item" data-view="edge" type="button"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Edge</button>
+        <button class="nav-item" data-view="news" type="button"><svg class="icon" aria-hidden="true"><use href="#i-news"/></svg>News</button>
         <button class="nav-item" data-view="settings" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Settings</button>
       </nav>
 
@@ -136,28 +138,66 @@
 
       <!-- DASHBOARD -->
       <section class="view" id="view-dashboard">
-        <div class="kpi-grid" id="kpiGrid"></div>
+        <article class="card hero-card">
+          <header class="hero-head">
+            <div class="hero-main">
+              <p class="eyebrow">Net P&amp;L · all time</p>
+              <div class="hero-number-row">
+                <span class="hero-number" id="heroNet">₹0</span>
+                <span class="pill neutral" id="heroBadge">No trades</span>
+              </div>
+              <p class="hero-sub" id="heroSub">Log your first trade to build your edge.</p>
+            </div>
+            <div class="hero-stats" id="heroStats"></div>
+          </header>
+          <div class="chart-wrap" id="equityWrap">
+            <canvas id="equityChart" aria-label="Equity curve chart" role="img"></canvas>
+            <div class="chart-tooltip" id="chartTooltip" aria-hidden="true"></div>
+            <div class="chart-empty" id="chartEmpty" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>
+              <p>Your equity curve will appear here after your first trade.</p>
+            </div>
+          </div>
+          <footer class="hero-foot">
+            <span class="hero-foot-label">Cumulative equity</span>
+            <div class="chip-row" id="chartChips"></div>
+          </footer>
+        </article>
+
         <div class="edge-strip" id="dashEdge" hidden></div>
+        <div class="kpi-grid" id="kpiGrid"></div>
 
         <div class="dash-grid">
-          <article class="card chart-card">
+          <article class="card skills-card">
             <header class="card-head">
               <div>
-                <h2>Equity curve</h2>
-                <p class="muted small">Cumulative P&amp;L across your closed trades</p>
+                <h2>Trading skills</h2>
+                <p class="muted small">How consistent, controlled and profitable your process is.</p>
               </div>
-              <div class="chip-row" id="chartChips"></div>
             </header>
-            <div class="chart-wrap" id="equityWrap">
-              <canvas id="equityChart" aria-label="Equity curve chart" role="img"></canvas>
-              <div class="chart-tooltip" id="chartTooltip" aria-hidden="true"></div>
-              <div class="chart-empty" id="chartEmpty" hidden>
-                <svg class="icon" aria-hidden="true"><use href="#i-trend"/></svg>
-                <p>Your equity curve will appear here after your first trade.</p>
+            <div class="skills-body">
+              <div class="skills-score">
+                <div><span class="skills-big" id="skillsScore">—</span><span class="skills-outof">/100</span></div>
+                <p id="skillsNote">Add trades to build your skill profile.</p>
+              </div>
+              <div class="radar-wrap">
+                <canvas id="skillsRadar" role="img" aria-label="Trading skills radar chart"></canvas>
               </div>
             </div>
           </article>
 
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>Top setups by volume</h2>
+                <p class="muted small">Share of your journal, by trade count</p>
+              </div>
+            </header>
+            <div class="share-list" id="topSetups"></div>
+          </article>
+        </div>
+
+        <div class="dash-grid">
           <article class="card weekday-card">
             <header class="card-head">
               <div>
@@ -166,6 +206,17 @@
               </div>
             </header>
             <div class="weekday-chart" id="weekdayChart"></div>
+          </article>
+
+          <article class="card news-mini-card">
+            <header class="card-head">
+              <div>
+                <h2>News &amp; notes</h2>
+                <p class="muted small">Market context you want to remember</p>
+              </div>
+              <button class="btn ghost small" type="button" data-goto="news">View all</button>
+            </header>
+            <div class="news-mini" id="dashNews"></div>
           </article>
         </div>
 
@@ -178,6 +229,17 @@
             <button class="btn ghost small" type="button" data-goto="trades">View all</button>
           </header>
           <div id="recentTrades"></div>
+        </article>
+
+        <article class="card details-card">
+          <header class="card-head">
+            <div>
+              <h2>Journal details</h2>
+              <p class="muted small">The story behind your latest trades — news, context and lessons.</p>
+            </div>
+            <button class="btn ghost small" type="button" data-goto="trades">Open trades</button>
+          </header>
+          <div id="dashTradeNotes" class="review-list"></div>
         </article>
       </section>
 
@@ -220,7 +282,7 @@
         <div class="toolbar card">
           <label class="search-box">
             <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-            <input id="tradeSearch" type="search" placeholder="Search symbol, setup or notes…" autocomplete="off" aria-label="Search trades">
+            <input id="tradeSearch" type="search" placeholder="Search symbol, setup, news or notes…" autocomplete="off" aria-label="Search trades">
           </label>
           <select id="filterMonth" aria-label="Filter by month"></select>
           <select id="filterSide" aria-label="Filter by direction">
@@ -331,6 +393,51 @@
               </div>
             </header>
             <div class="rulebook" id="rulebook"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- NEWS -->
+      <section class="view" id="view-news" hidden>
+        <div class="news-layout">
+          <article class="card news-form-card">
+            <header class="card-head">
+              <div>
+                <h2>Add news / note</h2>
+                <p class="muted small">Log market events, setups you are watching, or reminders.</p>
+              </div>
+            </header>
+            <form id="newsForm" class="news-form" novalidate>
+              <div class="settings-fields">
+                <label class="field"><span>Date</span><input type="date" id="nDate" required></label>
+                <label class="field"><span>Impact</span>
+                  <select id="nImpact">
+                    <option value="watch">Watch</option>
+                    <option value="positive">Positive</option>
+                    <option value="negative">Negative</option>
+                    <option value="neutral">Neutral</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field"><span>Headline</span><input id="nTitle" maxlength="120" placeholder="e.g. RBI holds rates, banks lead the move" required autocomplete="off"></label>
+              <div class="settings-fields">
+                <label class="field"><span>Source <em>optional</em></span><input id="nSource" maxlength="80" placeholder="e.g. Economic Times" autocomplete="off"></label>
+                <label class="field"><span>Link <em>optional</em></span><input id="nLink" type="url" maxlength="300" placeholder="https://..." autocomplete="off"></label>
+              </div>
+              <label class="field"><span>Details</span><textarea id="nDetails" rows="4" maxlength="1000" placeholder="What happened, and what should you do about it?"></textarea></label>
+              <p class="form-error" id="newsError" hidden></p>
+              <button class="btn primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save note</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h2>All news &amp; notes</h2>
+                <p class="muted small" id="newsCount">0 notes</p>
+              </div>
+            </header>
+            <div class="news-list" id="newsList"></div>
           </article>
         </div>
       </section>
@@ -484,7 +591,14 @@
             <strong id="pnlValue">—</strong>
           </div>
 
-          <label class="field span-2"><span>Notes</span><textarea id="fNotes" rows="3" maxlength="600" placeholder="What was the plan? What went well or wrong?"></textarea></label>
+          <div class="details-panel span-2">
+            <header class="details-head">
+              <span>Review details</span>
+              <small>Optional context saved with this trade</small>
+            </header>
+            <label class="field"><span>News / context</span><textarea id="fNews" rows="2" maxlength="400" placeholder="Event, headline or market condition behind this trade"></textarea></label>
+            <label class="field"><span>Notes / lesson</span><textarea id="fNotes" rows="3" maxlength="600" placeholder="What was the plan? What went well or wrong?"></textarea></label>
+          </div>
         </div>
 
         <footer class="modal-foot">
