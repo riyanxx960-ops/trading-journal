@@ -3,9 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7fc">
-  <meta name="description" content="TradeLog — a simple, private trading journal with a profit & loss calendar, risk rules, news notes and an edge report.">
+  <meta name="theme-color" content="#f5f7fc">
+  <meta name="description" content="TradeLog — a simple, private trading journal with a profit & loss calendar, funded-account tracking, risk rules, news notes and an edge report.">
   <title>TradeLog — Trading Journal</title>
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('tradelog.theme.v1');
+      if (savedTheme === 'red' || savedTheme === 'white') document.documentElement.dataset.theme = savedTheme;
+    } catch (_) { /* ignore */ }
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236c5ce7'/%3E%3Cpath d='M14 42l12-12 8 8 16-18' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -32,7 +38,21 @@
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l9 16H3L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9v4M12 16h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-candles" viewBox="0 0 24 24"><path d="M7 3v4M7 17v4M17 3v7M17 15v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="4.5" y="7" width="5" height="10" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="14.5" y="10" width="5" height="5" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l14 8.2-6.2 1.4L10 19 5 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-line-tool" viewBox="0 0 24 24"><path d="M5 19L19 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="5" cy="19" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="19" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-hline" viewBox="0 0 24 24"><path d="M3 12h18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M6 8v8M18 8v8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".45"/></symbol>
+    <symbol id="i-zone" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4"/></symbol>
+    <symbol id="i-fib" viewBox="0 0 24 24"><path d="M4 6h16M4 10.5h16M4 15h16M4 19.5h16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".9"/><path d="M8 6v13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 2" opacity=".55"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7V5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h9a6 6 0 016 6v1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 8l-4-4M16 8l4-4M8 16l-4 4M16 16l4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".45"/></symbol>
     <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 5h13a2 2 0 012 2v11a2 2 0 01-2 2H5a2 2 0 01-2-2V6a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M19 9h1a1 1 0 011 1v7a2 2 0 01-2 2M7 9h7M7 12h7M7 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 7V5.5A2.5 2.5 0 0111.5 3h1A2.5 2.5 0 0115 5.5V7M3 12.5h18M12 12.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v18H6.5A2.5 2.5 0 014 18.5v-13z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 18.5A2.5 2.5 0 016.5 16H20M8 7h8M8 11h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></symbol>
   </svg>
 
   <!-- AUTH -->
@@ -99,8 +119,10 @@
 
       <nav class="nav" aria-label="Main navigation">
         <button class="nav-item is-active" data-view="dashboard" type="button"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Dashboard</button>
+        <button class="nav-item" data-view="chart" type="button"><svg class="icon" aria-hidden="true"><use href="#i-candles"/></svg>Chart</button>
         <button class="nav-item" data-view="calendar" type="button"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>Calendar</button>
         <button class="nav-item" data-view="trades" type="button"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Trades</button>
+        <button class="nav-item" data-view="funded" type="button"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg>Funded</button>
         <button class="nav-item" data-view="edge" type="button"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Edge</button>
         <button class="nav-item" data-view="news" type="button"><svg class="icon" aria-hidden="true"><use href="#i-news"/></svg>News</button>
         <button class="nav-item" data-view="settings" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Settings</button>
@@ -130,6 +152,7 @@
           <p class="view-sub" id="viewSubtitle"></p>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn bordered theme-quick" id="btnThemeQuick" type="button" title="Switch theme" aria-label="Switch theme"><svg class="icon" aria-hidden="true"><use href="#i-theme"/></svg></button>
           <button class="btn ghost" id="btnExport" type="button" title="Export JSON backup"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="btn-label">Export</span></button>
           <button class="btn ghost" id="btnImport" type="button" title="Import a JSON backup"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="btn-label">Import</span></button>
           <button class="btn primary" id="btnNewTrade" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New trade</span></button>
@@ -243,6 +266,93 @@
         </article>
       </section>
 
+      <!-- CHART -->
+      <section class="view" id="view-chart" hidden>
+        <div class="chart-shell">
+          <div class="chart-board">
+            <div class="chart-toolbar">
+              <div class="sym-picker" id="chartSymPicker">
+                <button class="sym-btn" id="chartSymBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="sym-badge" id="chartSymBadge">RE</span>
+                  <span class="sym-meta">
+                    <strong id="chartSymName">RELIANCE</strong>
+                    <small id="chartSymMeta">NSE · Demo</small>
+                  </span>
+                  <svg class="icon sym-caret" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                </button>
+                <div class="sym-menu" id="chartSymMenu" hidden>
+                  <label class="sym-search">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input id="chartSymSearch" type="search" placeholder="Search symbol…" autocomplete="off" spellcheck="false">
+                  </label>
+                  <div class="sym-list" id="chartSymList" role="listbox" aria-label="Symbols"></div>
+                  <p class="sym-menu-note">Demo series are simulated. Import a CSV for real OHLC data.</p>
+                </div>
+              </div>
+
+              <div class="tf-tabs" id="chartTfTabs" role="group" aria-label="Timeframe"></div>
+
+              <div class="chart-toolbar-spacer"></div>
+
+              <div class="chart-tool-group" id="chartTools" role="group" aria-label="Drawing tools">
+                <button class="chart-tool is-active" type="button" data-tool="cursor" title="Cursor · pan" aria-label="Cursor and pan" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-cursor"/></svg></button>
+                <button class="chart-tool" type="button" data-tool="trend" title="Trend line" aria-label="Trend line" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-line-tool"/></svg></button>
+                <button class="chart-tool" type="button" data-tool="hline" title="Horizontal level" aria-label="Horizontal level" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-hline"/></svg></button>
+                <button class="chart-tool" type="button" data-tool="zone" title="Supply / demand zone" aria-label="Zone" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-zone"/></svg></button>
+                <button class="chart-tool" type="button" data-tool="fib" title="Fibonacci retracement" aria-label="Fibonacci retracement" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-fib"/></svg></button>
+                <span class="chart-tool-divider" aria-hidden="true"></span>
+                <button class="chart-tool" id="chartUndo" type="button" title="Undo last drawing" aria-label="Undo last drawing"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
+                <button class="chart-tool" id="chartClear" type="button" title="Clear drawings for this symbol" aria-label="Clear drawings"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+              </div>
+
+              <div class="chart-tool-group chart-zoom-group">
+                <button class="chart-tool" id="chartZoomOut" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+                <button class="chart-tool" id="chartZoomIn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+                <button class="chart-tool" id="chartReset" type="button" title="Reset view" aria-label="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>
+              </div>
+
+              <button class="btn ghost chart-csv-btn" id="chartImportBtn" type="button" title="Import OHLC CSV"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="btn-label">CSV</span></button>
+              <button class="btn chart-replay-btn" id="chartReplayBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Replay</span></button>
+            </div>
+
+            <div class="chart-stage is-cursor" id="chartStage">
+              <canvas id="chartCanvas" role="img" aria-label="Candlestick price chart with volume and journal trade overlays"></canvas>
+              <div class="chart-legend" id="chartLegend" aria-live="off"></div>
+              <div class="chart-source" id="chartSource">Demo data</div>
+              <div class="chart-hint" id="chartHint" hidden></div>
+              <div class="chart-loading" id="chartLoading" hidden>Building the tape…</div>
+              <div class="chart-trade-pop" id="chartTradePop" hidden></div>
+            </div>
+
+            <div class="chart-footer">
+              <span id="chartAxisNote">Scroll to zoom · drag to pan · double-click to reset</span>
+              <span class="chart-clock" id="chartClock"></span>
+            </div>
+          </div>
+
+          <aside class="chart-rail" aria-label="Chart details">
+            <article class="chart-card quote-card" id="chartQuote"></article>
+
+            <article class="chart-card xray-card">
+              <header class="chart-card-head">
+                <div>
+                  <p class="eyebrow">Trade X-ray</p>
+                  <h2>Your journal on price</h2>
+                </div>
+                <label class="chart-toggle">
+                  <input type="checkbox" id="chartShowTrades" checked>
+                  <span>Show</span>
+                </label>
+              </header>
+              <p class="chart-card-note" id="chartXrayNote">Trades for this symbol appear here and on the chart.</p>
+              <div class="xray-list" id="chartXrayList"></div>
+            </article>
+
+            <article class="chart-card replay-card" id="chartReplayCard" hidden></article>
+          </aside>
+        </div>
+      </section>
+
       <!-- CALENDAR -->
       <section class="view" id="view-calendar" hidden>
         <div class="cal-layout">
@@ -307,6 +417,47 @@
             <button class="btn ghost small" type="button" data-action="new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add trade</button>
           </header>
           <div class="table-wrap" id="tradesTableWrap"></div>
+        </article>
+      </section>
+
+      <!-- FUNDED -->
+      <section class="view" id="view-funded" hidden>
+        <div class="funded-summary" id="fundedSummary" hidden></div>
+
+        <div class="card funded-top">
+          <div>
+            <h2>Funded accounts</h2>
+            <p class="muted small">Track prop-firm rules, link trades, and write your account journal.</p>
+          </div>
+          <button class="btn primary" type="button" data-action="new-funded">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add funded account</span>
+          </button>
+        </div>
+
+        <div class="empty funded-empty" id="fundedEmpty">
+          <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg></div>
+          <h3>Track your funded account journey</h3>
+          <p>Add your FTMO, FundedNext or any prop-firm account. Keep the rules in sight, link your trades so progress updates automatically, and write what happened each day.</p>
+          <div class="empty-actions">
+            <button class="btn primary small" type="button" data-action="new-funded"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add my first funded account</button>
+          </div>
+        </div>
+
+        <div class="funded-grid" id="fundedGrid"></div>
+
+        <article class="card funded-help">
+          <header class="card-head">
+            <div>
+              <h2>How funded tracking works</h2>
+              <p class="muted small">Simple, transparent maths — no hidden rules engine.</p>
+            </div>
+          </header>
+          <div class="funded-help-grid">
+            <div><strong>Link trades</strong><p>Pick the funded account in the trade form. Its P&amp;L automatically moves equity, target progress and loss buffers.</p></div>
+            <div><strong>Daily loss</strong><p>Today's net P&amp;L on linked trades is measured against your daily loss limit. A low bar means plenty of room.</p></div>
+            <div><strong>Max drawdown</strong><p>Choose static (from account size) or trailing (from peak equity). The card shows how much buffer is left.</p></div>
+            <div><strong>Write it down</strong><p>Open the account journal for daily notes, plans, mistakes and payout updates. Everything stays on this device.</p></div>
+          </div>
         </article>
       </section>
 
@@ -474,7 +625,7 @@
 
           <article class="card">
             <h2>Preferences</h2>
-            <p class="muted small">Personalise how your journal looks and calculates.</p>
+            <p class="muted small">Personalise your theme, profile and calculations.</p>
             <div class="settings-fields">
               <label class="field"><span>Display name</span><input id="setName" maxlength="40" placeholder="Your name" autocomplete="name"></label>
               <label class="field"><span>Currency</span>
@@ -484,6 +635,22 @@
                   <option value="EUR">€ EUR</option>
                 </select>
               </label>
+            </div>
+            <div class="theme-field">
+              <span class="theme-field-label">Theme</span>
+              <div class="theme-picker" role="radiogroup" aria-label="Appearance theme">
+                <button class="theme-choice" type="button" role="radio" aria-checked="true" data-theme-choice="white">
+                  <span class="theme-swatch theme-swatch-white" aria-hidden="true"></span>
+                  <span class="theme-choice-copy"><strong>White</strong><small>Purple glass</small></span>
+                  <svg class="icon theme-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </button>
+                <button class="theme-choice" type="button" role="radio" aria-checked="false" data-theme-choice="red">
+                  <span class="theme-swatch theme-swatch-red" aria-hidden="true"></span>
+                  <span class="theme-choice-copy"><strong>Red</strong><small>Red glass</small></span>
+                  <svg class="icon theme-check" aria-hidden="true"><use href="#i-check"/></svg>
+                </button>
+              </div>
+              <p class="theme-hint">Frosted glass finish, like iOS and macOS.</p>
             </div>
             <p class="muted small">Changes save automatically to this account.</p>
           </article>
@@ -578,6 +745,8 @@
 
           <label class="field span-2"><span>Setup / tag</span><input id="fSetup" list="setupList" placeholder="Breakout, pullback, reversal…" maxlength="40" autocomplete="off"><datalist id="setupList"><option value="Breakout"></option><option value="Pullback"></option><option value="Reversal"></option><option value="Opening range"></option><option value="VWAP bounce"></option><option value="News play"></option><option value="Scalp"></option><option value="Swing"></option></datalist></label>
 
+          <label class="field span-2"><span>Funded account <em>optional</em></span><select id="fFunded"></select></label>
+
           <div class="rules-field span-2">
             <span>Discipline check <em>tick only if true</em></span>
             <div class="rule-checks">
@@ -611,6 +780,110 @@
     </div>
   </div>
 
+  <!-- FUNDED ACCOUNT MODAL -->
+  <div class="modal-backdrop" id="fundedModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fundedModalTitle">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow" id="fundedModalEyebrow">Funded account</p>
+          <h2 id="fundedModalTitle">Add funded account</h2>
+        </div>
+        <button class="icon-btn" id="fundedModalClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+
+      <form id="fundedForm" novalidate>
+        <div class="form-grid">
+          <label class="field"><span>Prop firm / broker</span><input id="faFirm" maxlength="40" placeholder="e.g. FTMO" required autocomplete="off"></label>
+          <label class="field"><span>Account nickname <em>optional</em></span><input id="faLabel" maxlength="60" placeholder="e.g. 100K Challenge #2" autocomplete="off"></label>
+          <label class="field"><span>Account size</span><input type="number" id="faSize" min="1" step="any" placeholder="100000" required inputmode="decimal"></label>
+          <label class="field"><span>Phase / status</span>
+            <select id="faPhase">
+              <option value="challenge">Challenge</option>
+              <option value="verification">Verification</option>
+              <option value="funded">Funded (live)</option>
+              <option value="payout">Payout phase</option>
+              <option value="closed">Closed</option>
+            </select>
+          </label>
+          <label class="field"><span>Start date</span><input type="date" id="faStart" required></label>
+          <label class="field"><span>Profit split (%)</span><input type="number" id="faSplit" min="0" max="100" step="1" value="80" inputmode="numeric"></label>
+          <label class="field"><span>Profit target (%)</span><input type="number" id="faTarget" min="0" max="1000" step="0.1" value="10" inputmode="decimal"></label>
+          <label class="field"><span>Max daily loss (%)</span><input type="number" id="faDaily" min="0.1" max="100" step="0.1" value="5" inputmode="decimal"></label>
+          <label class="field"><span>Max overall loss (%)</span><input type="number" id="faOverall" min="0.1" max="100" step="0.1" value="10" inputmode="decimal"></label>
+        </div>
+
+        <div class="rules-field funded-modal-rules">
+          <span>Drawdown type</span>
+          <label class="check funded-check"><input type="checkbox" id="faTrailing"><span>Trailing — measure max loss from peak equity</span></label>
+          <p class="muted small funded-hint">Leave off for static drawdown measured from the starting account size.</p>
+        </div>
+
+        <label class="field funded-modal-note"><span>About this account <em>optional</em></span><textarea id="faNotes" rows="3" maxlength="2000" placeholder="Firm rules you must remember, payout schedule, why you chose this account…"></textarea></label>
+
+        <p class="form-error" id="fundedFormError" hidden></p>
+
+        <footer class="modal-foot">
+          <button class="btn danger ghost" id="btnDeleteFunded" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Delete account</button>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="fundedModalCancel" type="button">Cancel</button>
+          <button class="btn primary" id="fundedSaveBtn" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save account</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- FUNDED JOURNAL MODAL -->
+  <div class="modal-backdrop" id="fundedJournalModal" hidden>
+    <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="fjTitle">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">Funded account journal</p>
+          <h2 id="fjTitle">Account</h2>
+          <p class="muted small" id="fjMeta"></p>
+        </div>
+        <button class="icon-btn" id="fjClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+
+      <div id="fjSummary"></div>
+
+      <div class="fj-layout">
+        <section class="fj-write">
+          <header class="fj-write-head">
+            <h3>Write about this account</h3>
+            <p class="muted small">Daily review, a rule reminder, a mistake, or a payout update.</p>
+          </header>
+          <form id="fjForm" class="fj-form" novalidate>
+            <div class="fj-form-row">
+              <label class="field"><span>Date</span><input type="date" id="fjDate" required></label>
+              <label class="field"><span>Tag</span>
+                <select id="fjTag">
+                  <option value="update">Update</option>
+                  <option value="plan">Plan</option>
+                  <option value="win">Win</option>
+                  <option value="mistake">Mistake</option>
+                  <option value="payout">Payout</option>
+                  <option value="rule">Rule / firm</option>
+                </select>
+              </label>
+            </div>
+            <label class="field"><span>Title <em>optional</em></span><input id="fjTitleInput" maxlength="100" placeholder="e.g. Cleared phase 1" autocomplete="off"></label>
+            <label class="field"><span>Your note</span><textarea id="fjBody" rows="5" maxlength="2000" placeholder="What happened today? What did you follow or break? What will you do next?"></textarea></label>
+            <p class="form-error" id="fjError" hidden></p>
+            <button class="btn primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save entry</button>
+          </form>
+        </section>
+
+        <section class="fj-notes">
+          <header class="fj-notes-head">
+            <h3>Timeline</h3>
+            <p class="muted small" id="fjCount"></p>
+          </header>
+          <div class="fj-timeline" id="fjTimeline"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM MODAL -->
   <div class="modal-backdrop" id="confirmModal" hidden>
     <div class="modal small" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
@@ -626,7 +899,9 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"><span class="toast-dot"></span><span id="toastText"></span></div>
   <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <input type="file" id="chartCsvFile" accept=".csv,.txt,text/csv,text/plain" hidden>
 
+  <script src="chart.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

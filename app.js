@@ -7,14 +7,31 @@
   const SESSION_KEY = 'tradelog.session.v1';
   const USER_KEY_PREFIX = 'tradelog.user.';
   const LEGACY_CLAIMED_KEY = 'tradelog.legacy.claimed.v1';
+  const THEME_KEY = 'tradelog.theme.v1';
   const CURRENCIES = { INR: '₹', USD: '$', EUR: '€' };
-  const ACCENT = '#6c5ce7';
+  const FALLBACK_ACCENT = '#6c5ce7';
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const VIEWS = ['dashboard', 'calendar', 'trades', 'edge', 'news', 'settings'];
+  const VIEWS = ['dashboard', 'chart', 'calendar', 'trades', 'funded', 'edge', 'news', 'settings'];
+  const FUNDED_PHASES = Object.freeze({
+    challenge: { label: 'Challenge', tone: 'neutral' },
+    verification: { label: 'Verification', tone: 'neutral' },
+    funded: { label: 'Funded', tone: 'pos' },
+    payout: { label: 'Payout', tone: 'pos' },
+    closed: { label: 'Closed', tone: 'neutral' }
+  });
+  const FUNDED_TAGS = Object.freeze({
+    update: { label: 'Update', tone: 'neutral' },
+    plan: { label: 'Plan', tone: 'watch' },
+    win: { label: 'Win', tone: 'pos' },
+    mistake: { label: 'Mistake', tone: 'neg' },
+    payout: { label: 'Payout', tone: 'pos' },
+    rule: { label: 'Rule / firm', tone: 'watch' }
+  });
   const DEFAULT_SETTINGS = Object.freeze({
     name: '',
     currency: 'INR',
+    theme: 'white',
     capital: 100000,
     maxRiskPct: 1,
     maxDailyLossPct: 3,
@@ -28,6 +45,7 @@
   const state = {
     trades: [],
     news: [],
+    funded: [],
     settings: { ...DEFAULT_SETTINGS },
     ui: {
       view: 'dashboard',
@@ -43,6 +61,9 @@
   let authMode = 'login';
   let editingId = null;
   let formSide = 'long';
+  let editingFundedId = null;
+  let activeFundedId = null;
+  let fundedModalReturnJournal = null;
   let chartGeom = null;
   let chartHover = -1;
   let confirmCallback = null;
@@ -178,6 +199,63 @@
     return { ...DEFAULT_SETTINGS };
   }
 
+  function normalizeTheme(value) {
+    return value === 'red' ? 'red' : 'white';
+  }
+
+  function themeLabel(theme) {
+    return normalizeTheme(theme) === 'red' ? 'Red' : 'White';
+  }
+
+  function accentColor() {
+    try {
+      const value = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+    } catch (_) { /* ignore */ }
+    return FALLBACK_ACCENT;
+  }
+
+  function syncThemeChoices(theme) {
+    const next = normalizeTheme(theme);
+    $$('[data-theme-choice]').forEach(btn => {
+      const active = btn.dataset.themeChoice === next;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const quick = $('#btnThemeQuick');
+    if (quick) {
+      quick.title = `Switch to ${next === 'red' ? 'White' : 'Red'} theme`;
+      quick.setAttribute('aria-label', `Switch to ${next === 'red' ? 'White' : 'Red'} theme`);
+    }
+  }
+
+  function applyTheme(value, opts = {}) {
+    const theme = normalizeTheme(value);
+    document.documentElement.dataset.theme = theme;
+    if (opts.persist !== false) {
+      try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* ignore */ }
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'red' ? '#fbf2f1' : '#f5f7fc');
+    syncThemeChoices(theme);
+    if (window.TradeChart) window.TradeChart.refresh();
+    if (opts.redraw && currentAccount() && state.ui.view === 'dashboard') {
+      requestAnimationFrame(() => {
+        drawEquityChart();
+        drawSkillsRadar();
+      });
+    }
+    return theme;
+  }
+
+  function setTheme(value, opts = {}) {
+    const theme = normalizeTheme(value);
+    state.settings.theme = theme;
+    applyTheme(theme, { redraw: true });
+    saveState();
+    if (opts.toast !== false) toast(`${themeLabel(theme)} theme on`);
+  }
+
   function accountStorageKey(id) {
     return `${USER_KEY_PREFIX}${id}.v1`;
   }
@@ -248,6 +326,7 @@
     if (!raw || typeof raw !== 'object') return base;
     if (typeof raw.name === 'string') base.name = raw.name.trim().slice(0, 40);
     if (CURRENCIES[raw.currency]) base.currency = raw.currency;
+    if (raw.theme === 'red' || raw.theme === 'white') base.theme = raw.theme;
     const capital = Number(raw.capital);
     if (Number.isFinite(capital) && capital >= 0 && capital <= 1e12) base.capital = round2(capital);
     const risk = Number(raw.maxRiskPct);
@@ -333,22 +412,25 @@
     if (!user) return;
     try {
       localStorage.setItem(accountStorageKey(user.id), JSON.stringify({
-        version: 2,
+        version: 3,
         savedAt: new Date().toISOString(),
         settings: state.settings,
         trades: state.trades,
-        news: state.news
+        news: state.news,
+        funded: state.funded
       }));
     } catch (err) {
       console.warn('TradeLog: save failed', err);
       toast('Could not save — browser storage may be full.', 'error');
     }
+    window.dispatchEvent(new CustomEvent('tradelog:changed'));
   }
 
   function loadUserJournal() {
     const user = currentAccount();
     state.trades = [];
     state.news = [];
+    state.funded = [];
     state.settings = defaultSettings();
     if (!user) return;
     state.settings.name = user.name;
@@ -363,10 +445,21 @@
       if (data && Array.isArray(data.news)) {
         state.news = data.news.map(sanitizeNews).filter(Boolean);
       }
+      if (data && Array.isArray(data.funded)) {
+        state.funded = data.funded.map(sanitizeFundedAccount).filter(Boolean);
+      }
       if (!state.settings.name) state.settings.name = user.name;
+      unlinkMissingFundedTrades();
     } catch (err) {
       console.warn('TradeLog: could not load saved data', err);
     }
+  }
+
+  function unlinkMissingFundedTrades() {
+    const ids = new Set(state.funded.map(acc => acc.id));
+    state.trades.forEach(t => {
+      if (t.fundedId && !ids.has(t.fundedId)) t.fundedId = '';
+    });
   }
 
   function claimLegacyJournal(user) {
@@ -382,11 +475,12 @@
       if (!trades.length) return 0;
       if (!settings.name) settings.name = user.name;
       localStorage.setItem(accountStorageKey(user.id), JSON.stringify({
-        version: 2,
+        version: 3,
         savedAt: new Date().toISOString(),
         settings,
         trades,
-        news
+        news,
+        funded: []
       }));
       localStorage.setItem(LEGACY_CLAIMED_KEY, user.id);
       return trades.length;
@@ -493,6 +587,7 @@
       setActiveUser(user.id);
       loadUserJournal();
       resetUiState();
+      applyTheme(state.settings.theme);
       resetAppHash();
       showApp();
       toast(`Welcome back, ${state.settings.name || user.name}`);
@@ -553,6 +648,7 @@
       const claimed = claimLegacyJournal(user);
       loadUserJournal();
       resetUiState();
+      applyTheme(state.settings.theme);
       $('#loginUser').value = username;
       $('#signupForm').reset();
       resetAppHash();
@@ -574,8 +670,11 @@
     setActiveUser(null);
     state.trades = [];
     state.news = [];
+    state.funded = [];
     state.settings = defaultSettings();
     editingId = null;
+    activeFundedId = null;
+    editingFundedId = null;
     showAuth('login');
     toast('Logged out of this browser');
   }
@@ -585,17 +684,21 @@
     if (!user) return;
     askConfirm({
       title: 'Delete this local account?',
-      text: `This removes @${user.username}, the password hash, all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'} from this browser. Export a JSON backup first if you need the data.`,
+      text: `This removes @${user.username}, the password hash, all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'} and ${state.funded.length} funded account${state.funded.length === 1 ? '' : 's'} from this browser. Export a JSON backup first if you need the data.`,
       confirmLabel: 'Delete account',
       danger: true,
       onConfirm: () => {
         try { localStorage.removeItem(accountStorageKey(user.id)); } catch (_) { /* ignore */ }
+        if (window.TradeChart) window.TradeChart.clearAccount(user.id);
         accounts.users = accounts.users.filter(item => item.id !== user.id);
         saveAccounts();
         setActiveUser(null);
         state.trades = [];
         state.news = [];
+        state.funded = [];
         state.settings = defaultSettings();
+        activeFundedId = null;
+        editingFundedId = null;
         $('#loginUser').value = '';
         showAuth(accounts.users.length ? 'login' : 'signup');
         toast('Account deleted from this browser');
@@ -677,6 +780,7 @@
       target: target ? round2(target) : 0,
       followedPlan: typeof t.followedPlan === 'boolean' ? t.followedPlan : null,
       noRevenge: typeof t.noRevenge === 'boolean' ? t.noRevenge : null,
+      fundedId: typeof t.fundedId === 'string' && /^[\w-]{3,40}$/.test(t.fundedId) ? t.fundedId : '',
       setup: String(t.setup || '').slice(0, 40),
       news: String(t.news || '').slice(0, 400),
       notes: String(t.notes || '').slice(0, 600),
@@ -702,6 +806,58 @@
       link: /^https?:\/\//i.test(link) ? link : '',
       details: String(item.details || '').trim().slice(0, 1000),
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString()
+    };
+  }
+
+  function sanitizeFundedEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const date = String(raw.date || '');
+    if (!isValidKey(date)) return null;
+    const title = String(raw.title || '').trim().slice(0, 100);
+    const body = String(raw.body || '').trim().slice(0, 2000);
+    if (!title && !body) return null;
+    const tag = Object.prototype.hasOwnProperty.call(FUNDED_TAGS, raw.tag) ? raw.tag : 'update';
+    return {
+      id: typeof raw.id === 'string' && /^[\w-]{3,40}$/.test(raw.id) ? raw.id : 'fe_' + uid().slice(2),
+      date,
+      tag,
+      title,
+      body,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString()
+    };
+  }
+
+  function sanitizeFundedAccount(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const firm = String(raw.firm || '').trim().slice(0, 40);
+    const size = Number(raw.size);
+    if (!firm || !Number.isFinite(size) || size <= 0 || size > 1e12) return null;
+    const phase = Object.prototype.hasOwnProperty.call(FUNDED_PHASES, raw.phase) ? raw.phase : 'challenge';
+    const startDate = isValidKey(String(raw.startDate || '')) ? String(raw.startDate) : todayKey();
+    const readPct = (value, fallback, min = 0, max = 1000) => {
+      const n = Number(value);
+      return Number.isFinite(n) && n >= min && n <= max ? round2(n) : fallback;
+    };
+    const readSplit = Number(raw.profitSplitPct);
+    const now = new Date().toISOString();
+    return {
+      id: typeof raw.id === 'string' && /^[\w-]{3,40}$/.test(raw.id) ? raw.id : 'fa_' + uid().slice(2),
+      firm,
+      label: String(raw.label || '').trim().slice(0, 60),
+      size: round2(size),
+      phase,
+      startDate,
+      profitTargetPct: readPct(raw.profitTargetPct, 10),
+      maxDailyLossPct: readPct(raw.maxDailyLossPct, 5, 0.1, 100),
+      maxOverallLossPct: readPct(raw.maxOverallLossPct, 10, 0.1, 100),
+      profitSplitPct: Number.isFinite(readSplit) && readSplit >= 0 && readSplit <= 100 ? round2(readSplit) : 80,
+      trailing: raw.trailing === true,
+      notes: String(raw.notes || '').slice(0, 2000),
+      entries: Array.isArray(raw.entries)
+        ? raw.entries.map(sanitizeFundedEntry).filter(Boolean).slice(0, 500)
+        : [],
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now
     };
   }
 
@@ -832,6 +988,134 @@
       maxDrawdown: round2(maxDrawdown),
       maxDrawdownPct
     };
+  }
+
+  function fundedAccountById(id) {
+    return state.funded.find(acc => acc.id === id) || null;
+  }
+
+  function fundedContext(account) {
+    let equity = account.size;
+    let peak = account.size;
+    let todayPnl = 0;
+    let linked = 0;
+    let wins = 0;
+    let losses = 0;
+    const today = todayKey();
+
+    for (const t of sortedTrades('asc')) {
+      if (t.fundedId !== account.id) continue;
+      const p = tradePnl(t);
+      linked++;
+      if (p > 0.004) wins++;
+      else if (p < -0.004) losses++;
+      equity += p;
+      if (equity > peak) peak = equity;
+      if (t.date === today) todayPnl += p;
+    }
+
+    equity = round2(equity);
+    peak = round2(peak);
+    const net = round2(equity - account.size);
+    const targetAmount = round2(account.size * (account.profitTargetPct / 100));
+    const targetProgress = targetAmount > 0 ? clamp((net / targetAmount) * 100, 0, 100) : null;
+    const targetRemaining = Math.max(0, round2(targetAmount - net));
+    const targetReached = targetAmount > 0 && net >= targetAmount - 0.004;
+
+    const dailyLimit = round2(account.size * (account.maxDailyLossPct / 100));
+    const dailyUsed = round2(Math.max(0, -todayPnl));
+    const dailyBuffer = Math.max(0, round2(dailyLimit - dailyUsed));
+
+    const overallLimit = round2(account.size * (account.maxOverallLossPct / 100));
+    const overallBase = account.trailing ? peak : account.size;
+    const overallUsed = round2(Math.max(0, overallBase - equity));
+    const overallBuffer = Math.max(0, round2(overallLimit - overallUsed));
+
+    const breached = (dailyLimit > 0 && dailyUsed > dailyLimit + 0.004)
+      || (overallLimit > 0 && overallUsed > overallLimit + 0.004);
+    const atRisk = !breached && (
+      (dailyLimit > 0 && dailyBuffer <= dailyLimit * 0.25)
+      || (overallLimit > 0 && overallBuffer <= overallLimit * 0.25)
+    );
+    const payout = round2(Math.max(0, net) * (account.profitSplitPct / 100));
+
+    let statusLabel = 'Active';
+    let statusTone = 'neutral';
+    if (breached) {
+      statusLabel = 'Breached';
+      statusTone = 'neg';
+    } else if (account.phase === 'closed') {
+      statusLabel = 'Closed';
+    } else if (targetReached) {
+      statusLabel = 'Target hit';
+      statusTone = 'pos';
+    } else if (atRisk) {
+      statusLabel = 'At risk';
+      statusTone = 'warn';
+    }
+
+    return {
+      equity,
+      peak,
+      net,
+      linked,
+      wins,
+      losses,
+      todayPnl: round2(todayPnl),
+      targetAmount,
+      targetProgress,
+      targetRemaining,
+      targetReached,
+      dailyLimit,
+      dailyUsed,
+      dailyBuffer,
+      overallLimit,
+      overallBase,
+      overallUsed,
+      overallBuffer,
+      breached,
+      atRisk,
+      payout,
+      statusLabel,
+      statusTone
+    };
+  }
+
+  function fundedPhaseMeta(phase) {
+    return FUNDED_PHASES[phase] || FUNDED_PHASES.challenge;
+  }
+
+  function fundedInitials(account) {
+    const labelWords = String(account.label || '')
+      .trim()
+      .split(/\s+/)
+      .filter(word => /^[A-Za-z]/.test(word));
+    if (labelWords.length >= 2) {
+      return (labelWords[0][0] + labelWords[1][0]).toUpperCase();
+    }
+    const firm = String(account.firm || 'F').replace(/[^A-Za-z0-9]/g, '');
+    return firm.slice(0, 2).toUpperCase() || 'F';
+  }
+
+  function fundedUsageTone(used, limit) {
+    if (!(limit > 0)) return 'none';
+    const ratio = used / limit;
+    if (ratio >= 0.8) return 'bad';
+    if (ratio >= 0.5) return 'warn';
+    return '';
+  }
+
+  function fmtEntryDate(key) {
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(parseKey(key));
+  }
+
+  function fundedMeter(label, used, limit, bufferText, note) {
+    const pct = limit > 0 ? clamp((used / limit) * 100, 0, 100) : 0;
+    return `<div class="funded-rule">
+      <div class="meter-head"><span>${esc(label)}</span><strong>${money(used)} / ${money(limit)}</strong></div>
+      <div class="meter-track"><div class="meter-fill ${fundedUsageTone(used, limit)}" style="width:${pct}%"></div></div>
+      <p class="meter-note">${esc(bufferText)}${note ? ` · ${esc(note)}` : ''}</p>
+    </div>`;
   }
 
   function pctLabel(value, digits = 0) {
@@ -1195,10 +1479,14 @@
   function viewMeta(view) {
     const name = state.settings.name;
     switch (view) {
+      case 'chart':
+        return { title: 'Chart', sub: 'A journal-first chart: your trades as an X-ray, plus a replay lab.' };
       case 'calendar':
         return { title: 'Calendar', sub: 'Your daily profit and loss at a glance.' };
       case 'trades':
         return { title: 'Trades', sub: 'Every entry, filterable and editable.' };
+      case 'funded':
+        return { title: 'Funded accounts', sub: 'Prop-firm rules, target progress and your account journal.' };
       case 'edge':
         return { title: 'Edge report', sub: 'Your numbers, your leaks, and the next fix.' };
       case 'news':
@@ -1224,6 +1512,9 @@
       catch (_) { location.hash = view; }
     }
     render();
+    if (view === 'chart' && window.TradeChart) {
+      requestAnimationFrame(() => window.TradeChart.onShow());
+    }
   }
 
   function render() {
@@ -1233,6 +1524,7 @@
     renderDashboard();
     renderCalendar();
     renderTrades();
+    renderFunded();
     renderEdge();
     renderNews();
     renderSettings();
@@ -1609,7 +1901,7 @@
       ctx.setLineDash([]);
     }
 
-    const color = ACCENT;
+    const color = accentColor();
 
     const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
     grad.addColorStop(0, rgba(color, 0.16));
@@ -1740,9 +2032,9 @@
       else ctx.lineTo(p.x, p.y);
     }
     ctx.closePath();
-    ctx.fillStyle = rgba(ACCENT, 0.16);
+    ctx.fillStyle = rgba(accentColor(), 0.16);
     ctx.fill();
-    ctx.strokeStyle = ACCENT;
+    ctx.strokeStyle = accentColor();
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1751,7 +2043,7 @@
       const p = point(i, clamp(scores[i].value, 0, 100) / 100);
       ctx.beginPath();
       ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = ACCENT;
+      ctx.fillStyle = accentColor();
       ctx.fill();
       ctx.beginPath();
       ctx.arc(p.x, p.y, 1.3, 0, Math.PI * 2);
@@ -1981,7 +2273,14 @@
     const f = state.ui.filters;
     let list = sortedTrades('desc');
     const q = f.search.trim().toLowerCase();
-    if (q) list = list.filter(t => `${t.symbol} ${t.setup} ${t.news} ${t.notes}`.toLowerCase().includes(q));
+    if (q) {
+      list = list.filter(t => {
+        const funded = t.fundedId ? fundedAccountById(t.fundedId) : null;
+        return `${t.symbol} ${t.setup} ${t.news} ${t.notes} ${funded ? (funded.label || funded.firm) : ''}`
+          .toLowerCase()
+          .includes(q);
+      });
+    }
     if (f.month !== 'all') list = list.filter(t => t.date.startsWith(f.month + '-'));
     if (f.side !== 'all') list = list.filter(t => t.side === f.side);
     if (f.result === 'win') list = list.filter(t => tradePnl(t) > 0.004);
@@ -2049,6 +2348,110 @@
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
+  }
+
+  /* ============================== funded accounts ============================== */
+  function renderFunded() {
+    const grid = $('#fundedGrid');
+    const empty = $('#fundedEmpty');
+    const summary = $('#fundedSummary');
+    if (!grid || !empty || !summary) return;
+
+    const hasAccounts = state.funded.length > 0;
+    empty.hidden = hasAccounts;
+    summary.hidden = !hasAccounts;
+    if (!hasAccounts) {
+      grid.innerHTML = '';
+      summary.innerHTML = '';
+      return;
+    }
+
+    const phaseOrder = { challenge: 0, verification: 1, funded: 2, payout: 3, closed: 4 };
+    const rows = state.funded.map(acc => ({ acc, ctx: fundedContext(acc) }));
+    rows.sort((a, b) => {
+      const closedDiff = (a.acc.phase === 'closed' ? 1 : 0) - (b.acc.phase === 'closed' ? 1 : 0);
+      if (closedDiff) return closedDiff;
+      const pa = phaseOrder[a.acc.phase] ?? 9;
+      const pb = phaseOrder[b.acc.phase] ?? 9;
+      if (pa !== pb) return pa - pb;
+      return a.acc.createdAt < b.acc.createdAt ? 1 : -1;
+    });
+
+    let totalSize = 0;
+    let totalNet = 0;
+    let totalPayout = 0;
+    let openCount = 0;
+    let linkedTotal = 0;
+    const phaseCounts = new Map();
+    for (const { acc, ctx } of rows) {
+      totalNet += ctx.net;
+      linkedTotal += ctx.linked;
+      if (acc.phase !== 'closed') {
+        openCount++;
+        totalSize += acc.size;
+        totalPayout += ctx.payout;
+        phaseCounts.set(acc.phase, (phaseCounts.get(acc.phase) || 0) + 1);
+      }
+    }
+    const phaseText = Array.from(phaseCounts.entries())
+      .map(([phase, count]) => `${count} ${fundedPhaseMeta(phase).label.toLowerCase()}`)
+      .join(' · ') || 'All accounts closed';
+
+    summary.innerHTML = [
+      `<article class="funded-summary-item"><span>Open accounts</span><strong>${openCount}</strong><p>${esc(phaseText)}</p></article>`,
+      `<article class="funded-summary-item"><span>Funded capital</span><strong>${compactMoney(totalSize)}</strong><p>Across ${openCount} open account${openCount === 1 ? '' : 's'}</p></article>`,
+      `<article class="funded-summary-item"><span>Net P&amp;L on funded</span><strong class="${pnlClass(totalNet)}">${money(totalNet, { sign: true })}</strong><p>${linkedTotal} linked trade${linkedTotal === 1 ? '' : 's'}</p></article>`,
+      `<article class="funded-summary-item"><span>Est. payouts</span><strong>${money(totalPayout)}</strong><p>Current profit × profit split</p></article>`
+    ].join('');
+
+    grid.innerHTML = rows.map(({ acc, ctx }) => {
+      const phase = fundedPhaseMeta(acc.phase);
+      const targetRow = ctx.targetAmount > 0
+        ? `<div class="funded-target">
+            <div class="meter-head"><span>Profit target · ${pctLabel(acc.profitTargetPct, 1)}</span><strong>${Math.round(ctx.targetProgress || 0)}%</strong></div>
+            <div class="meter-track"><div class="meter-fill" style="width:${ctx.targetProgress || 0}%"></div></div>
+            <p class="meter-note">${money(ctx.net, { sign: true })} of ${money(ctx.targetAmount)}${ctx.targetRemaining > 0 ? ` · ${money(ctx.targetRemaining)} to go` : ' · target reached'}</p>
+          </div>`
+        : `<div class="funded-target">
+            <div class="meter-head"><span>Profit target</span><strong>Not set</strong></div>
+            <p class="meter-note">Edit this account to add a profit target.</p>
+          </div>`;
+
+      return `<article class="funded-card">
+        <header class="funded-head">
+          <div class="funded-brand">
+            <span class="funded-logo">${esc(fundedInitials(acc))}</span>
+            <div class="funded-title">
+              <h3>${esc(acc.label || acc.firm)}</h3>
+              <p>${esc(acc.firm)} · ${phase.label} · started ${fmtDateShort(acc.startDate)}</p>
+            </div>
+          </div>
+          <span class="pill ${ctx.statusTone}">${ctx.statusLabel}</span>
+        </header>
+
+        <div class="funded-figures">
+          <div class="funded-figure"><span>Account</span><strong>${money(acc.size)}</strong></div>
+          <div class="funded-figure"><span>Equity</span><strong>${money(ctx.equity)}</strong></div>
+          <div class="funded-figure"><span>Net P&amp;L</span><strong class="${pnlClass(ctx.net)}">${money(ctx.net, { sign: true })}</strong></div>
+        </div>
+
+        ${targetRow}
+
+        <div class="funded-rules">
+          ${fundedMeter('Daily loss used', ctx.dailyUsed, ctx.dailyLimit, `${money(ctx.dailyBuffer)} buffer left today`, ctx.linked ? '' : 'no trades linked')}
+          ${fundedMeter('Max drawdown used', ctx.overallUsed, ctx.overallLimit, `${money(ctx.overallBuffer)} buffer left`, acc.trailing ? 'trailing from peak' : 'static from size')}
+        </div>
+
+        <footer class="funded-foot">
+          <div class="funded-payout"><span>Est. payout · ${pctLabel(acc.profitSplitPct, 0)}</span><strong>${money(ctx.payout)}</strong></div>
+          <div class="funded-actions">
+            <button class="icon-btn" type="button" data-edit-funded="${acc.id}" title="Edit account" aria-label="Edit ${esc(acc.label || acc.firm)}"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+            <button class="icon-btn danger" type="button" data-delete-funded="${acc.id}" title="Delete account" aria-label="Delete ${esc(acc.label || acc.firm)}"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+            <button class="btn primary small" type="button" data-open-funded="${acc.id}"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><span>Journal${acc.entries.length ? ` · ${acc.entries.length}` : ''}</span></button>
+          </div>
+        </footer>
+      </article>`;
+    }).join('');
   }
 
   /* ============================== edge report ============================== */
@@ -2276,6 +2679,7 @@
     $('#setMaxRisk').value = state.settings.maxRiskPct;
     $('#setMaxDaily').value = state.settings.maxDailyLossPct;
     $('#setMaxTrades').value = state.settings.maxTradesPerDay;
+    syncThemeChoices(state.settings.theme);
 
     const limitRisk = state.settings.capital * (state.settings.maxRiskPct / 100);
     const limitDaily = state.settings.capital * (state.settings.maxDailyLossPct / 100);
@@ -2292,7 +2696,7 @@
       } catch (_) { /* ignore */ }
     }
     const size = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
-    $('#storageInfo').textContent = `${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'} stored under this local account · ${size}`;
+    $('#storageInfo').textContent = `${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'} and ${state.funded.length} funded account${state.funded.length === 1 ? '' : 's'} stored under this local account · ${size}`;
   }
 
   function renderAccount() {
@@ -2316,29 +2720,383 @@
     $('#setJoined').textContent = joined;
   }
 
+  /* ============================== funded modals ============================== */
+  function refreshFundedSelect(selected = '') {
+    const sel = $('#fFunded');
+    if (!sel) return;
+    const options = ['<option value="">Personal — not linked</option>'];
+    state.funded
+      .filter(acc => acc.phase !== 'closed' || acc.id === selected)
+      .forEach(acc => {
+        const name = acc.label ? `${acc.label} — ${acc.firm}` : acc.firm;
+        options.push(`<option value="${esc(acc.id)}">${esc(`${name} · ${money(acc.size)}`)}</option>`);
+      });
+    sel.innerHTML = options.join('');
+    sel.value = state.funded.some(acc => acc.id === selected) ? selected : '';
+  }
+
+  function openFundedModal(id = null, returnJournalId = null) {
+    const acc = id ? fundedAccountById(id) : null;
+    if (id && !acc) return;
+    lastFocused = document.activeElement;
+    editingFundedId = acc ? acc.id : null;
+    fundedModalReturnJournal = returnJournalId || null;
+
+    $('#fundedModalTitle').textContent = acc ? 'Edit funded account' : 'Add funded account';
+    $('#fundedModalEyebrow').textContent = acc ? 'Update account' : 'Prop-firm tracker';
+    $('#faFirm').value = acc ? acc.firm : '';
+    $('#faLabel').value = acc ? acc.label : '';
+    $('#faSize').value = acc ? acc.size : '';
+    $('#faPhase').value = acc ? acc.phase : 'challenge';
+    $('#faStart').value = acc ? acc.startDate : todayKey();
+    $('#faTarget').value = acc ? acc.profitTargetPct : 10;
+    $('#faDaily').value = acc ? acc.maxDailyLossPct : 5;
+    $('#faOverall').value = acc ? acc.maxOverallLossPct : 10;
+    $('#faSplit').value = acc ? acc.profitSplitPct : 80;
+    $('#faTrailing').checked = !!(acc && acc.trailing);
+    $('#faNotes').value = acc ? acc.notes : '';
+    $('#btnDeleteFunded').hidden = !acc;
+    $('#fundedFormError').hidden = true;
+    $('#fundedFormError').textContent = '';
+
+    openModal($('#fundedModal'));
+    setTimeout(() => {
+      const field = $('#faFirm');
+      field.focus();
+      field.select();
+    }, 60);
+  }
+
+  function closeFundedModal(reopenJournal = true) {
+    closeModal($('#fundedModal'));
+    editingFundedId = null;
+    $('#fundedFormError').hidden = true;
+    const returnId = fundedModalReturnJournal;
+    fundedModalReturnJournal = null;
+    if (reopenJournal && returnId) {
+      if (fundedAccountById(returnId)) openFundedJournal(returnId);
+      else if (activeFundedId === returnId) activeFundedId = null;
+    }
+    if ($('#fundedJournalModal').hidden
+      && lastFocused
+      && typeof lastFocused.focus === 'function'
+      && document.contains(lastFocused)) {
+      lastFocused.focus({ preventScroll: true });
+    }
+    lastFocused = null;
+  }
+
+  function saveFundedAccount(e) {
+    e.preventDefault();
+    const errEl = $('#fundedFormError');
+    const fail = message => {
+      errEl.textContent = message;
+      errEl.hidden = false;
+      toast(message, 'error');
+    };
+
+    const firm = $('#faFirm').value.trim().slice(0, 40);
+    const label = $('#faLabel').value.trim().slice(0, 60);
+    const size = Number($('#faSize').value);
+    const phaseValue = $('#faPhase').value;
+    const phase = Object.prototype.hasOwnProperty.call(FUNDED_PHASES, phaseValue) ? phaseValue : 'challenge';
+    const startDate = $('#faStart').value;
+    const target = Number($('#faTarget').value);
+    const daily = Number($('#faDaily').value);
+    const overall = Number($('#faOverall').value);
+    const split = Number($('#faSplit').value);
+    const trailing = $('#faTrailing').checked;
+    const notes = $('#faNotes').value.trim().slice(0, 2000);
+
+    if (!firm) {
+      fail('Add the prop firm or broker name.');
+      $('#faFirm').focus();
+      return;
+    }
+    if (!Number.isFinite(size) || size <= 0 || size > 1e12) {
+      fail('Account size must be a positive number.');
+      $('#faSize').focus();
+      return;
+    }
+    if (!isValidKey(startDate)) {
+      fail('Choose a valid start date.');
+      $('#faStart').focus();
+      return;
+    }
+    if (!Number.isFinite(target) || target < 0 || target > 1000) {
+      fail('Profit target must be between 0% and 1000%.');
+      $('#faTarget').focus();
+      return;
+    }
+    if (!Number.isFinite(daily) || daily < 0.1 || daily > 100) {
+      fail('Max daily loss must be between 0.1% and 100%.');
+      $('#faDaily').focus();
+      return;
+    }
+    if (!Number.isFinite(overall) || overall < 0.1 || overall > 100) {
+      fail('Max overall loss must be between 0.1% and 100%.');
+      $('#faOverall').focus();
+      return;
+    }
+    if (!Number.isFinite(split) || split < 0 || split > 100) {
+      fail('Profit split must be between 0% and 100%.');
+      $('#faSplit').focus();
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const wasEditing = !!editingFundedId;
+    if (editingFundedId) {
+      const acc = fundedAccountById(editingFundedId);
+      if (!acc) return;
+      Object.assign(acc, {
+        firm,
+        label,
+        size: round2(size),
+        phase,
+        startDate,
+        profitTargetPct: round2(target),
+        maxDailyLossPct: round2(daily),
+        maxOverallLossPct: round2(overall),
+        profitSplitPct: round2(split),
+        trailing,
+        notes,
+        updatedAt: now
+      });
+    } else {
+      state.funded.push({
+        id: 'fa_' + uid().slice(2),
+        firm,
+        label,
+        size: round2(size),
+        phase,
+        startDate,
+        profitTargetPct: round2(target),
+        maxDailyLossPct: round2(daily),
+        maxOverallLossPct: round2(overall),
+        profitSplitPct: round2(split),
+        trailing,
+        notes,
+        entries: [],
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+
+    errEl.hidden = true;
+    saveState();
+    render();
+    closeFundedModal(true);
+    toast(wasEditing ? 'Funded account updated' : 'Funded account added');
+  }
+
+  function openFundedJournal(id) {
+    const acc = fundedAccountById(id);
+    if (!acc) return;
+    if ($('#fundedJournalModal').hidden) lastFocused = document.activeElement;
+    activeFundedId = acc.id;
+    $('#fjError').hidden = true;
+    if (!$('#fjDate').value) $('#fjDate').value = todayKey();
+    renderFundedJournal();
+    openModal($('#fundedJournalModal'));
+    setTimeout(() => {
+      const field = $('#fjBody');
+      if (field) field.focus();
+    }, 70);
+  }
+
+  function closeFundedJournal() {
+    closeModal($('#fundedJournalModal'));
+    activeFundedId = null;
+    fundedModalReturnJournal = null;
+    $('#fjForm').reset();
+    $('#fjError').hidden = true;
+  }
+
+  function renderFundedJournal() {
+    const acc = fundedAccountById(activeFundedId);
+    if (!acc) {
+      closeFundedJournal();
+      return;
+    }
+    const ctx = fundedContext(acc);
+    const phase = fundedPhaseMeta(acc.phase);
+    const targetPct = ctx.targetProgress === null ? null : Math.round(ctx.targetProgress);
+    const targetUsed = targetPct === null ? 0 : targetPct;
+
+    $('#fjTitle').textContent = acc.label || `${acc.firm} account`;
+    $('#fjMeta').textContent = `${acc.firm} · ${phase.label} · ${money(acc.size)} account · started ${fmtDateLong(acc.startDate)}`;
+    if (!$('#fjDate').value) $('#fjDate').value = todayKey();
+
+    $('#fjSummary').innerHTML = `<div class="fj-summary">
+      <div class="fj-stats">
+        <div class="fj-stat"><span>Equity</span><strong>${money(ctx.equity)}</strong></div>
+        <div class="fj-stat"><span>Net P&amp;L</span><strong class="${pnlClass(ctx.net)}">${money(ctx.net, { sign: true })}</strong></div>
+        <div class="fj-stat"><span>Target</span><strong>${targetPct === null ? '—' : `${targetPct}%`}</strong></div>
+        <div class="fj-stat"><span>Est. payout</span><strong>${money(ctx.payout)}</strong></div>
+        <div class="fj-stat"><span>Trades linked</span><strong>${ctx.linked}</strong></div>
+        <div class="fj-stat"><span>Entries</span><strong>${acc.entries.length}</strong></div>
+      </div>
+      ${ctx.targetAmount > 0 ? `<div class="funded-target">
+        <div class="meter-head"><span>Profit target · ${pctLabel(acc.profitTargetPct, 1)}</span><strong>${targetUsed}%</strong></div>
+        <div class="meter-track"><div class="meter-fill" style="width:${targetUsed}%"></div></div>
+        <p class="meter-note">${money(ctx.net, { sign: true })} of ${money(ctx.targetAmount)}${ctx.targetRemaining > 0 ? ` · ${money(ctx.targetRemaining)} to go` : ' · target reached'}</p>
+      </div>` : ''}
+      <div class="fj-meter-row">
+        ${fundedMeter('Daily loss used', ctx.dailyUsed, ctx.dailyLimit, `${money(ctx.dailyBuffer)} buffer left today`, ctx.linked ? '' : 'no trades linked')}
+        ${fundedMeter('Max drawdown used', ctx.overallUsed, ctx.overallLimit, `${money(ctx.overallBuffer)} buffer left`, acc.trailing ? 'trailing from peak' : 'static from size')}
+      </div>
+      ${acc.notes ? `<div class="fj-about"><span>About this account</span><p>${esc(acc.notes).replace(/\n/g, '<br>')}</p></div>` : ''}
+      <div class="fj-account-actions">
+        <button class="btn ghost small" type="button" data-edit-funded="${acc.id}"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg>Edit account &amp; rules</button>
+      </div>
+    </div>`;
+
+    const entries = acc.entries.slice().sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return a.createdAt < b.createdAt ? 1 : -1;
+    });
+    $('#fjCount').textContent = `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`;
+    $('#fjTimeline').innerHTML = entries.length
+      ? entries.map(entry => {
+          const tag = FUNDED_TAGS[entry.tag] || FUNDED_TAGS.update;
+          return `<article class="fj-entry">
+            <header class="fj-entry-top">
+              <span class="news-tag ${tag.tone}">${tag.label}</span>
+              <span class="fj-entry-date">${fmtEntryDate(entry.date)}</span>
+              <button class="icon-btn danger" type="button" data-delete-entry="${entry.id}" title="Delete entry" aria-label="Delete journal entry"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+            </header>
+            ${entry.title ? `<h3>${esc(entry.title)}</h3>` : ''}
+            ${entry.body ? `<p>${esc(entry.body).replace(/\n/g, '<br>')}</p>` : ''}
+          </article>`;
+        }).join('')
+      : `<div class="empty compact"><p>No entries yet. Write your first note on the left — what happened, what you learned, what comes next.</p></div>`;
+  }
+
+  function saveFundedEntry(e) {
+    e.preventDefault();
+    const acc = fundedAccountById(activeFundedId);
+    if (!acc) return;
+    const date = $('#fjDate').value;
+    const tagValue = $('#fjTag').value;
+    const tag = Object.prototype.hasOwnProperty.call(FUNDED_TAGS, tagValue) ? tagValue : 'update';
+    const title = $('#fjTitleInput').value.trim().slice(0, 100);
+    const body = $('#fjBody').value.trim().slice(0, 2000);
+    const errEl = $('#fjError');
+
+    if (!isValidKey(date)) {
+      errEl.textContent = 'Choose a valid date for this entry.';
+      errEl.hidden = false;
+      $('#fjDate').focus();
+      return;
+    }
+    if (!title && !body) {
+      errEl.textContent = 'Write a title or a note before saving.';
+      errEl.hidden = false;
+      $('#fjBody').focus();
+      return;
+    }
+    if (acc.entries.length >= 500) {
+      errEl.textContent = 'This account already has 500 entries — delete an old one first.';
+      errEl.hidden = false;
+      return;
+    }
+
+    acc.entries.push({
+      id: 'fe_' + uid().slice(2),
+      date,
+      tag,
+      title,
+      body,
+      createdAt: new Date().toISOString()
+    });
+    acc.updatedAt = new Date().toISOString();
+    errEl.hidden = true;
+    $('#fjTitleInput').value = '';
+    $('#fjBody').value = '';
+    saveState();
+    renderFundedJournal();
+    renderFunded();
+    toast('Journal entry saved');
+    $('#fjBody').focus();
+  }
+
+  function confirmDeleteFundedEntry(id) {
+    const acc = fundedAccountById(activeFundedId);
+    if (!acc) return;
+    const entry = acc.entries.find(item => item.id === id);
+    if (!entry) return;
+    askConfirm({
+      title: 'Delete this journal entry?',
+      text: `${fmtEntryDate(entry.date)}${entry.title ? ` · ${entry.title}` : ''}. This cannot be undone.`,
+      confirmLabel: 'Delete entry',
+      danger: true,
+      onConfirm: () => {
+        acc.entries = acc.entries.filter(item => item.id !== id);
+        acc.updatedAt = new Date().toISOString();
+        saveState();
+        renderFundedJournal();
+        renderFunded();
+        toast('Journal entry deleted');
+      }
+    });
+  }
+
+  function confirmDeleteFundedAccount(id) {
+    const acc = fundedAccountById(id);
+    if (!acc) return;
+    const accountName = acc.label || `${acc.firm} ${money(acc.size)}`;
+    const entryCount = acc.entries.length;
+    const linked = state.trades.filter(t => t.fundedId === id).length;
+    askConfirm({
+      title: 'Delete this funded account?',
+      text: `${accountName} and ${entryCount} journal entr${entryCount === 1 ? 'y' : 'ies'} will be removed.${linked ? ` ${linked} linked trade${linked === 1 ? '' : 's'} will stay in your journal but become unlinked.` : ''} This cannot be undone.`,
+      confirmLabel: 'Delete account',
+      danger: true,
+      onConfirm: () => {
+        state.funded = state.funded.filter(item => item.id !== id);
+        state.trades.forEach(t => { if (t.fundedId === id) t.fundedId = ''; });
+        if (activeFundedId === id) {
+          activeFundedId = null;
+          closeModal($('#fundedJournalModal'));
+        }
+        if (editingFundedId === id) {
+          editingFundedId = null;
+          fundedModalReturnJournal = null;
+          closeModal($('#fundedModal'));
+        }
+        saveState();
+        render();
+        toast('Funded account deleted');
+      }
+    });
+  }
+
   /* ============================== trade modal ============================== */
-  function openTradeModal(id = null, presetDate = null) {
+  function openTradeModal(id = null, presetDate = null, preset = null) {
     const trade = id ? state.trades.find(t => t.id === id) : null;
     if (id && !trade) return;
+    const pre = preset && typeof preset === 'object' ? preset : {};
     lastFocused = document.activeElement;
     editingId = trade ? trade.id : null;
-    formSide = trade ? trade.side : 'long';
+    formSide = trade ? trade.side : (pre.side === 'short' ? 'short' : 'long');
 
     $('#tradeModalTitle').textContent = trade ? 'Edit trade' : 'New trade';
     $('#tradeModalEyebrow').textContent = trade ? 'Update entry' : 'Journal entry';
-    $('#fDate').value = trade ? trade.date : (presetDate || todayKey());
-    $('#fSymbol').value = trade ? trade.symbol : '';
-    $('#fQty').value = trade ? trade.qty : '';
-    $('#fFees').value = trade ? trade.fees : 0;
-    $('#fEntry').value = trade ? trade.entry : '';
-    $('#fExit').value = trade ? trade.exit : '';
-    $('#fStop').value = trade && trade.stop ? trade.stop : '';
-    $('#fTarget').value = trade && trade.target ? trade.target : '';
-    $('#fFollowedPlan').checked = !!(trade && trade.followedPlan === true);
-    $('#fNoRevenge').checked = !!(trade && trade.noRevenge === true);
-    $('#fSetup').value = trade ? trade.setup : '';
-    $('#fNews').value = trade ? trade.news : '';
-    $('#fNotes').value = trade ? trade.notes : '';
+    $('#fDate').value = trade ? trade.date : (pre.date || presetDate || todayKey());
+    $('#fSymbol').value = trade ? trade.symbol : (pre.symbol || '');
+    $('#fQty').value = trade ? trade.qty : (pre.qty != null ? pre.qty : '');
+    $('#fFees').value = trade ? trade.fees : (pre.fees != null ? pre.fees : 0);
+    $('#fEntry').value = trade ? trade.entry : (pre.entry != null ? pre.entry : '');
+    $('#fExit').value = trade ? trade.exit : (pre.exit != null ? pre.exit : '');
+    $('#fStop').value = trade ? (trade.stop || '') : (pre.stop != null && pre.stop !== '' ? pre.stop : '');
+    $('#fTarget').value = trade ? (trade.target || '') : (pre.target != null && pre.target !== '' ? pre.target : '');
+    $('#fFollowedPlan').checked = trade ? trade.followedPlan === true : pre.followedPlan === true;
+    $('#fNoRevenge').checked = trade ? trade.noRevenge === true : pre.noRevenge === true;
+    $('#fSetup').value = trade ? trade.setup : (pre.setup || '');
+    $('#fNews').value = trade ? trade.news : (pre.news || '');
+    $('#fNotes').value = trade ? trade.notes : (pre.notes || '');
+    refreshFundedSelect(trade ? trade.fundedId : (pre.fundedId || ''));
     $('#btnDeleteTrade').hidden = !trade;
 
     updateSideButtons();
@@ -2368,7 +3126,7 @@
 
   function closeModal(el) {
     el.hidden = true;
-    if ($('#tradeModal').hidden && $('#confirmModal').hidden) {
+    if ($$('.modal-backdrop').every(modal => modal.hidden)) {
       document.body.classList.remove('modal-open');
     }
   }
@@ -2555,13 +3313,15 @@
     const notes = $('#fNotes').value.trim().slice(0, 600);
     const followedPlan = $('#fFollowedPlan').checked;
     const noRevenge = $('#fNoRevenge').checked;
+    const fundedInput = $('#fFunded').value;
+    const fundedId = state.funded.some(acc => acc.id === fundedInput) ? fundedInput : '';
 
     if (editingId) {
       const trade = state.trades.find(t => t.id === editingId);
       if (trade) {
         Object.assign(trade, {
           date, symbol, side: formSide, qty, entry, exit, stop, target,
-          fees: round2(fees), followedPlan, noRevenge, setup, news, notes, updatedAt: now
+          fees: round2(fees), followedPlan, noRevenge, fundedId, setup, news, notes, updatedAt: now
         });
       }
       closeTradeModal();
@@ -2573,7 +3333,7 @@
     } else {
       state.trades.push({
         id: uid(), date, symbol, side: formSide, qty, entry, exit, stop, target,
-        fees: round2(fees), followedPlan, noRevenge, setup, news, notes, createdAt: now, updatedAt: now
+        fees: round2(fees), followedPlan, noRevenge, fundedId, setup, news, notes, createdAt: now, updatedAt: now
       });
       closeTradeModal();
       saveState();
@@ -2642,6 +3402,9 @@
       case 'new':
         openTradeModal(null, dataset.date || state.ui.selectedDate);
         break;
+      case 'new-funded':
+        openFundedModal();
+        break;
       case 'demo':
         loadDemo();
         break;
@@ -2700,11 +3463,12 @@
   function exportJson() {
     const payload = {
       app: 'TradeLog',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       settings: { ...state.settings },
       trades: state.trades,
-      news: state.news
+      news: state.news,
+      funded: state.funded
     };
     downloadFile(`tradelog-backup-${todayKey()}.json`, JSON.stringify(payload, null, 2), 'application/json');
     toast('JSON backup downloaded');
@@ -2720,10 +3484,11 @@
       toast('No trades to export yet.', 'error');
       return;
     }
-    const rows = [['Date', 'Symbol', 'Side', 'Quantity', 'Entry', 'Exit', 'Stop', 'Target', 'Fees', 'Net P&L', 'Risk Amount', 'Risk %', 'R Multiple', 'Followed Plan', 'No Revenge', 'Setup', 'News', 'Notes']];
+    const rows = [['Date', 'Symbol', 'Side', 'Quantity', 'Entry', 'Exit', 'Stop', 'Target', 'Fees', 'Net P&L', 'Risk Amount', 'Risk %', 'R Multiple', 'Followed Plan', 'No Revenge', 'Setup', 'News', 'Notes', 'Funded Account']];
     const context = riskContext();
     sortedTrades('asc').forEach(t => {
       const row = context.map.get(t.id);
+      const funded = t.fundedId ? fundedAccountById(t.fundedId) : null;
       rows.push([
         t.date, t.symbol, t.side, t.qty, t.entry, t.exit,
         t.stop || '', t.target || '', t.fees, tradePnl(t),
@@ -2732,7 +3497,8 @@
         row && row.r !== null ? row.r.toFixed(3) : '',
         t.followedPlan === null ? '' : t.followedPlan ? 'Yes' : 'No',
         t.noRevenge === null ? '' : t.noRevenge ? 'Yes' : 'No',
-        t.setup, t.news, t.notes
+        t.setup, t.news, t.notes,
+        funded ? (funded.label || funded.firm) : ''
       ]);
     });
     const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
@@ -2753,17 +3519,23 @@
         ? sanitizeSettings(data.settings)
         : { ...state.settings };
       const importedNews = Array.isArray(data) ? state.news.slice() : (Array.isArray(data.news) ? data.news.map(sanitizeNews).filter(Boolean) : []);
+      const importedFunded = Array.isArray(data) ? [] : (Array.isArray(data.funded) ? data.funded.map(sanitizeFundedAccount).filter(Boolean) : []);
 
       askConfirm({
         title: 'Import backup?',
-        text: `This replaces your current journal (${state.trades.length} trade${state.trades.length === 1 ? '' : 's'} and ${state.news.length} note${state.news.length === 1 ? '' : 's'}) with ${imported.length} imported trade${imported.length === 1 ? '' : 's'} and ${importedNews.length} note${importedNews.length === 1 ? '' : 's'}. It also restores the risk rules saved in the backup. Export a backup first if you need the current data.`,
+        text: `This replaces your current journal (${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'}, ${state.funded.length} funded account${state.funded.length === 1 ? '' : 's'}) with ${imported.length} imported trade${imported.length === 1 ? '' : 's'}, ${importedNews.length} note${importedNews.length === 1 ? '' : 's'} and ${importedFunded.length} funded account${importedFunded.length === 1 ? '' : 's'}. It also restores the risk rules saved in the backup. Export a backup first if you need the current data.`,
         confirmLabel: 'Import & replace',
         onConfirm: () => {
           state.trades = imported;
           state.news = importedNews;
+          state.funded = importedFunded;
+          unlinkMissingFundedTrades();
+          activeFundedId = null;
+          editingFundedId = null;
           const user = currentAccount();
           state.settings = importedSettings;
           if (!state.settings.name && user) state.settings.name = user.name;
+          applyTheme(state.settings.theme);
           if (user && state.settings.name && state.settings.name !== user.name) {
             user.name = state.settings.name;
             saveAccounts();
@@ -2973,14 +3745,18 @@
     if (!user) return;
     askConfirm({
       title: 'Reset your journal?',
-      text: `This permanently deletes all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'} and resets the risk rules for @${user.username}. Your account and password stay. Export a backup first if you need one.`,
+      text: `This permanently deletes all ${state.trades.length} trade${state.trades.length === 1 ? '' : 's'}, ${state.news.length} note${state.news.length === 1 ? '' : 's'}, ${state.funded.length} funded account${state.funded.length === 1 ? '' : 's'} and resets the risk rules for @${user.username}. Your account and password stay. Export a backup first if you need one.`,
       confirmLabel: 'Delete all data',
       danger: true,
       onConfirm: () => {
         state.trades = [];
         state.news = [];
+        state.funded = [];
+        activeFundedId = null;
+        editingFundedId = null;
         state.settings = defaultSettings();
         state.settings.name = user.name;
+        applyTheme(state.settings.theme);
         try { localStorage.removeItem(accountStorageKey(user.id)); } catch (_) { /* ignore */ }
         clearFilters();
         const now = new Date();
@@ -3000,6 +3776,11 @@
     const authTabEl = target.closest('[data-auth-tab]');
     if (authTabEl) {
       setAuthMode(authTabEl.dataset.authTab);
+      return;
+    }
+    const themeEl = target.closest('[data-theme-choice]');
+    if (themeEl) {
+      setTheme(themeEl.dataset.themeChoice);
       return;
     }
     const navEl = target.closest('[data-view]');
@@ -3032,6 +3813,29 @@
       confirmDeleteNews(deleteNewsEl.dataset.deleteNews);
       return;
     }
+    const openFundedEl = target.closest('[data-open-funded]');
+    if (openFundedEl) {
+      openFundedJournal(openFundedEl.dataset.openFunded);
+      return;
+    }
+    const editFundedEl = target.closest('[data-edit-funded]');
+    if (editFundedEl) {
+      const id = editFundedEl.dataset.editFunded;
+      const journalOpen = !$('#fundedJournalModal').hidden;
+      if (journalOpen) closeModal($('#fundedJournalModal'));
+      openFundedModal(id, journalOpen ? id : null);
+      return;
+    }
+    const deleteFundedEl = target.closest('[data-delete-funded]');
+    if (deleteFundedEl) {
+      confirmDeleteFundedAccount(deleteFundedEl.dataset.deleteFunded);
+      return;
+    }
+    const deleteEntryEl = target.closest('[data-delete-entry]');
+    if (deleteEntryEl) {
+      confirmDeleteFundedEntry(deleteEntryEl.dataset.deleteEntry);
+      return;
+    }
     const dateEl = target.closest('[data-date]');
     if (dateEl) {
       selectDate(dateEl.dataset.date);
@@ -3044,7 +3848,15 @@
       closeConfirm();
       return;
     }
-    if (!$('#tradeModal').hidden) closeTradeModal();
+    if (!$('#tradeModal').hidden) {
+      closeTradeModal();
+      return;
+    }
+    if (!$('#fundedModal').hidden) {
+      closeFundedModal();
+      return;
+    }
+    if (!$('#fundedJournalModal').hidden) closeFundedJournal();
   }
 
   function bindEvents() {
@@ -3059,7 +3871,25 @@
     $('#passwordForm').addEventListener('submit', changePassword);
     $('#newsForm').addEventListener('submit', handleNewsSubmit);
 
+    $('#fundedForm').addEventListener('submit', saveFundedAccount);
+    $('#fundedModalClose').addEventListener('click', () => closeFundedModal());
+    $('#fundedModalCancel').addEventListener('click', () => closeFundedModal());
+    $('#btnDeleteFunded').addEventListener('click', () => {
+      if (editingFundedId) confirmDeleteFundedAccount(editingFundedId);
+    });
+    $('#fundedModal').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeFundedModal();
+    });
+    $('#fjForm').addEventListener('submit', saveFundedEntry);
+    $('#fjClose').addEventListener('click', closeFundedJournal);
+    $('#fundedJournalModal').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeFundedJournal();
+    });
+
     $('#btnNewTrade').addEventListener('click', () => openTradeModal(null));
+    $('#btnThemeQuick').addEventListener('click', () => {
+      setTheme(normalizeTheme(state.settings.theme) === 'red' ? 'white' : 'red');
+    });
     $('#btnExport').addEventListener('click', exportJson);
     $('#btnImport').addEventListener('click', () => $('#importFile').click());
 
@@ -3193,6 +4023,20 @@
   function init() {
     loadAccounts();
     bindEvents();
+    if (window.TradeChart) {
+      window.TradeChart.init({
+        getAccountId: () => activeUserId || '',
+        getTrades: () => state.trades.map(t => ({ ...t })),
+        getSettings: () => ({ ...state.settings }),
+        openNewTrade: preset => openTradeModal(null, (preset && preset.date) || null, preset || null),
+        openTrade: id => openTradeModal(id),
+        toast: (message, tone) => toast(message, tone),
+        money: (value, opts) => money(value, opts)
+      });
+    }
+    let bootTheme = 'white';
+    try { bootTheme = normalizeTheme(localStorage.getItem(THEME_KEY)); } catch (_) { /* ignore */ }
+    applyTheme(bootTheme, { persist: false });
     let sessionId = null;
     try { sessionId = localStorage.getItem(SESSION_KEY); } catch (_) { /* ignore */ }
     const signedIn = sessionId ? accounts.users.find(user => user.id === sessionId) : null;
@@ -3200,6 +4044,7 @@
       setActiveUser(signedIn.id);
       loadUserJournal();
       resetUiState();
+      applyTheme(state.settings.theme);
       showApp();
     } else {
       setActiveUser(null);
